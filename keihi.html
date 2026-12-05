@@ -675,7 +675,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-11-18b';
+const VERSION = '2026-12-05a';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -896,7 +896,11 @@ async function ensureDrive() {
 }
 async function driveFetch(url, opt = {}) {
   const step = /upload/.test(url) ? 'ファイルを送る' : opt.method === 'POST' ? 'フォルダを作る' : opt.method === 'PATCH' ? 'ファイル名を変える' : 'フォルダを探す';
-  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + driveToken } }).catch(e => { throw new Error(`${step}ところで通信が止まりました：${e?.message || e}`); });
+  // 電波が切れて返事が来ないままだと「保存中…」で止まり続けるので、時間を区切ってやり直しに回す（12/5）
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), opt.timeout || 30e3);
+  const r = await fetch(url, { ...opt, signal: ac.signal, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + driveToken } })
+    .catch(e => { throw new Error(`${step}ところで通信が${ac.signal.aborted ? '時間切れになりました' : '止まりました：' + (e?.message || e)}`); })
+    .finally(() => clearTimeout(timer));
   if (r.status === 401 || r.status === 403 && /insufficient|scope|PERMISSION/i.test(await r.clone().text())) { dropDriveToken(); throw new Error('drive-auth'); }
   if (!r.ok) throw new Error('drive ' + r.status + ' ' + (await r.text()).slice(0, 200));
   return r;
@@ -911,6 +915,7 @@ async function driveFolder(name, parent) {
   const made = await (await driveFetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', ...(parent ? { parents: [parent] } : {}) }) })).json();
   return folderCache[k] = made.id;
 }
+// 写真は縮めずに原寸のまま保存する（12/5 Yuki 決定。電帳法のため。軽くするのは送り方の工夫だけ）
 // ファイルをそのまま（縮小せず）ドライブに上げ、ドライブ側の SHA-256 と手元の値が合うか確かめる
 async function driveUpload(src, name, ym) {
   // 選んだファイルは先に1回だけ読み、その中身を送る。スマホでドライブなどから選んだファイルは
@@ -929,7 +934,7 @@ async function driveUpload(src, name, ym) {
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
   form.append('file', blob);
-  const f = await (await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,sha256Checksum,webViewLink,mimeType', { method: 'POST', body: form })).json();
+  const f = await (await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,sha256Checksum,webViewLink,mimeType', { method: 'POST', body: form, timeout: Math.max(90e3, blob.size / 20) })).json();   // 20KB/秒でも送り切れる長さ
   if (f.sha256Checksum && f.sha256Checksum !== hash) throw new Error('ドライブに保存したファイルの指紋が一致しません');
   return { fileId: f.id, name: f.name, mime: f.mimeType || blob.type, size: +f.size || blob.size, sha256: hash, link: f.webViewLink || '' };
 }
@@ -953,8 +958,10 @@ async function aiCopy(file) {
     const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
     const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
-    if (blob.size < 560000) return blob;
+    c.width = c.height = 0;
+    if (blob.size < 560000) { bmp.close?.(); return blob; }
   }
+  bmp.close?.();
   return null;
 }
 // 写真と一緒に渡すもの（F25）：事業／私用／わからない・申し送り・Myルール・前の記録（同じお店の判断に使う）。写真と同じ鍵で暗号にする
@@ -2067,21 +2074,35 @@ async function upFlushInner() {
   let jobs = []; try { jobs = (await upAll()).filter(upMine).sort((x, y) => x.at - y.at); } catch (e) { console.warn('idb', e); }
   const n = jobs.length;
   if (!n) return;
-  // 1. 経費がまだ無ければ作り、おてつだいAIへ送る（縮めた写真なので速い）
-  for (const j of jobs) {
-    try {
-      if (!expenses.some(x => x.id === j.expenseId) && j.e) {   // 経費を書く前に閉じられていたら、ここで作る
-        await store.setExpense(j.expenseId, clean(j.e));
-        await store.addHistory({ expenseId: j.expenseId, action: 'add', by: j.by, before: {}, after: snap(j.e) });
-      }
-      if (j.isImg && !j.aiSent && navigator.onLine) await upAi(j);
-    } catch (e) { console.warn('prep', e); }
-  }
-  // 2. 原本をドライブへ（重いので2枚ずつ）
-  if (!navigator.onLine || (!TRIAL && !tokenFresh())) return;
   await upShow();
-  const worker = async () => { for (let j; (j = jobs.shift());) { try { await upSend(j); } catch (e) { console.warn('upload', e); if (String(e.message).includes('drive-auth')) jobs.length = 0; } await upShow(); } };
-  await Promise.all([worker(), worker()]);
+  // 1枚ずつ「おてつだいAIへ」を済ませ、済んだものから順にドライブへ送る（全部の準備を待たずに送り始める 12/5）
+  const canSend = () => navigator.onLine && (TRIAL || tokenFresh());
+  const ready = []; let prepDone = false, wake = null;
+  const poke = () => { const w = wake; wake = null; w?.(); };
+  const prep = (async () => {
+    for (const j of jobs) {
+      try {
+        if (!expenses.some(x => x.id === j.expenseId) && j.e) {   // 経費を書く前に閉じられていたら、ここで作る
+          await store.setExpense(j.expenseId, clean(j.e));
+          await store.addHistory({ expenseId: j.expenseId, action: 'add', by: j.by, before: {}, after: snap(j.e) });
+        }
+        if (j.isImg && !j.aiSent && navigator.onLine) await upAi(j);
+      } catch (e) { console.warn('prep', e); }
+      ready.push(j); poke();
+    }
+    prepDone = true; poke();
+  })();
+  let stop = false;
+  const worker = async () => {
+    for (;;) {
+      if (stop || !canSend()) return;
+      const j = ready.shift();
+      if (!j) { if (prepDone) return; await new Promise(ok => { const w = wake; wake = () => { w?.(); ok(); }; }); continue; }
+      try { await upSend(j); } catch (e) { console.warn('upload', e); if (String(e.message).includes('drive-auth')) stop = true; }
+      await upShow();
+    }
+  };
+  await Promise.all([prep, worker(), worker()]);   // 原本は重いので2枚ずつ
   await upShow();
   if (!upWaiting) toast(`写真${n}枚をドライブに保存しました`);
 }

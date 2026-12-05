@@ -784,6 +784,30 @@ test('開業日：開業した年は期間を出し、開業前の経費を知�
   return p;
 });
 
+test('写真のアップロード：大きい写真も小さい写真も原寸のまま送る（12/5 Yuki：縮めない）', async b => {
+  const p = await open(b, {});
+  // 4000×3000（1200万画素）のざらついたJPEGを作る（カメラの写真の代わり）
+  // 作るのは別の空のページで（経費のページで重い処理をすると読み込み直しと重なる）
+  const g0 = await p.context().newPage(); await g0.goto('about:blank');
+  const big = Buffer.from(await g0.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 4000; c.height = 3000; const g = c.getContext('2d');
+    const d = g.createImageData(4000, 100);
+    for (let y = 0; y < 3000; y += 100) { for (let i = 0; i < d.data.length; i += 4) { const v = ((i + y * 16000) * 2654435761 >>> 24); d.data[i] = v; d.data[i + 1] = 255 - v; d.data[i + 2] = v ^ 90; d.data[i + 3] = 255; } g.putImageData(d, 0, y); } const bl = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .97));
+    return await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(bl); });
+  }), 'base64');
+  await g0.close();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await p.setInputFiles('#pickPhotos', [{ name: 'big.jpg', mimeType: 'image/jpeg', buffer: big }, { name: 's.png', mimeType: 'image/png', buffer: png }]); await p.waitForTimeout(300);
+  await p.click('#shotSend');
+  for (let i = 0; i < 40 && (await p.evaluate(() => __t.ev().length)) < 2; i++) await p.waitForTimeout(250);
+  const ev = await p.evaluate(() => __t.ev().map(v => ({ name: v.name, mime: v.mime, size: v.size })));
+  eq(ev.length, 2, '2枚とも送る');
+  const jb = ev.find(v => v.mime === 'image/jpeg'), sp = ev.find(v => v.mime === 'image/png');
+  ok(jb && jb.size === big.length, '大きい写真は原寸のまま: ' + JSON.stringify(ev) + ' 元 ' + big.length);
+  ok(sp && sp.size === png.length && /\.png$/.test(sp.name), '小さい写真もそのまま');
+  return p;
+});
+
 (async () => {
   const b = await chromium.launch(); let bad = 0;
   for (const t of tests) {
