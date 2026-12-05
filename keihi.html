@@ -915,33 +915,8 @@ async function driveFolder(name, parent) {
   const made = await (await driveFetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', ...(parent ? { parents: [parent] } : {}) }) })).json();
   return folderCache[k] = made.id;
 }
-// スマホの写真は1枚5〜10MBあり、そのまま送ると重い（12/5 Yuki「写真のアップロードが重たすぎる」）。
-// 電帳法のスキャナ保存はA4で約387万画素（200dpi相当）以上・カラーが要件なので、800万画素を超える写真だけ800万画素に縮め、
-// カラーのままJPEG（画質0.9）にする。縮めても元より大きくなるときや、読めない形式（HEICなど）はそのまま送る
-const PHOTO_MAX_PX = 8e6;
-async function shrinkPhoto(file) {
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type || '')) return null;
-  let bmp; try { bmp = await createImageBitmap(file); } catch { return null; }
-  try {
-    const px = bmp.width * bmp.height;
-    if (px <= PHOTO_MAX_PX && file.size < 2.5e6) return null;   // もう十分小さい
-    const k = Math.min(1, Math.sqrt(PHOTO_MAX_PX / px));
-    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .9));
-    c.width = c.height = 0;
-    return blob && blob.size < file.size * .9 ? blob : null;
-  } finally { bmp.close?.(); }
-}
-// 写真を縮め、一時置き場の中身と名前も差し替える（途中で閉じても、次は縮めた写真をそのまま送る）
-async function shrinkJob(j) {
-  if (!j.isImg || j.shrunk || evidence.some(v => v.expenseId === j.expenseId && v.name === j.name)) return;   // 送り済みなら名前を変えない
-  const small = await shrinkPhoto(j.file).catch(e => { console.warn('shrink', e); return null; });
-  j.shrunk = true;
-  if (small) { j.file = small; j.name = j.name.replace(/\.[^.]+$/, '.jpg'); }
-  await upPut(j);
-}
-// ファイルを（上で縮めたあとは）そのままドライブに上げ、ドライブ側の SHA-256 と手元の値が合うか確かめる
+// 写真は縮めずに原寸のまま保存する（12/5 Yuki 決定。電帳法のため。軽くするのは送り方の工夫だけ）
+// ファイルをそのまま（縮小せず）ドライブに上げ、ドライブ側の SHA-256 と手元の値が合うか確かめる
 async function driveUpload(src, name, ym) {
   // 選んだファイルは先に1回だけ読み、その中身を送る。スマホでドライブなどから選んだファイルは
   // 送るときにもう一度読めず「Failed to fetch」になることがある（11/14）。指紋を取った中身と送る中身も同じになる
@@ -2100,7 +2075,7 @@ async function upFlushInner() {
   const n = jobs.length;
   if (!n) return;
   await upShow();
-  // 1枚ずつ「縮める→おてつだいAIへ」を済ませ、済んだものから順にドライブへ送る（全部の準備を待たずに送り始める 12/5）
+  // 1枚ずつ「おてつだいAIへ」を済ませ、済んだものから順にドライブへ送る（全部の準備を待たずに送り始める 12/5）
   const canSend = () => navigator.onLine && (TRIAL || tokenFresh());
   const ready = []; let prepDone = false, wake = null;
   const poke = () => { const w = wake; wake = null; w?.(); };
@@ -2111,7 +2086,6 @@ async function upFlushInner() {
           await store.setExpense(j.expenseId, clean(j.e));
           await store.addHistory({ expenseId: j.expenseId, action: 'add', by: j.by, before: {}, after: snap(j.e) });
         }
-        await shrinkJob(j);
         if (j.isImg && !j.aiSent && navigator.onLine) await upAi(j);
       } catch (e) { console.warn('prep', e); }
       ready.push(j); poke();

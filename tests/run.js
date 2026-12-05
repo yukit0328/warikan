@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'keihi.html'), 'utf8');
 // テスト用に、中の関数を window.__t から呼べるようにしたページを作る
-const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, shrinkPhoto};\n`;
+const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot};\n`;
 const i = SRC.lastIndexOf('</script>');
 const PAGE = SRC.slice(0, i) + HOOK + SRC.slice(i);
 
@@ -784,7 +784,7 @@ test('開業日：開業した年は期間を出し、開業前の経費を知�
   return p;
 });
 
-test('写真のアップロード：800万画素を超える写真は縮めてから送り、小さい写真はそのまま送る（12/5 重い対策）', async b => {
+test('写真のアップロード：大きい写真も小さい写真も原寸のまま送る（12/5 Yuki：縮めない）', async b => {
   const p = await open(b, {});
   // 4000×3000（1200万画素）のざらついたJPEGを作る（カメラの写真の代わり）
   // 作るのは別の空のページで（経費のページで重い処理をすると読み込み直しと重なる）
@@ -802,13 +802,9 @@ test('写真のアップロード：800万画素を超える写真は縮めて�
   for (let i = 0; i < 40 && (await p.evaluate(() => __t.ev().length)) < 2; i++) await p.waitForTimeout(250);
   const ev = await p.evaluate(() => __t.ev().map(v => ({ name: v.name, mime: v.mime, size: v.size })));
   eq(ev.length, 2, '2枚とも送る');
-  const jb = ev.find(v => v.mime === 'image/jpeg' && v.size < big.length), sp = ev.find(v => v.mime === 'image/png');
-  ok(jb, '大きい写真は縮めて送る: ' + JSON.stringify(ev) + ' 元 ' + big.length);
-  ok(/\.jpg$/.test(jb.name), '縮めた写真の名前は .jpg');
-  ok(sp && sp.size === png.length && /\.png$/.test(sp.name), '小さい写真はそのまま');
-  // 縮めた写真は電帳法の目安（A4で約387万画素）を下回らない
-  const px = await p.evaluate(async b64 => { const f = await (await fetch('data:image/jpeg;base64,' + b64)).blob(); const s = await __t.shrinkPhoto(new File([f], 'x.jpg', { type: 'image/jpeg' })); const bm = await createImageBitmap(s); return bm.width * bm.height; }, big.toString('base64'));
-  ok(px >= 3.87e6 && px <= 8e6 + 5000, '画素数: ' + px);
+  const jb = ev.find(v => v.mime === 'image/jpeg'), sp = ev.find(v => v.mime === 'image/png');
+  ok(jb && jb.size === big.length, '大きい写真は原寸のまま: ' + JSON.stringify(ev) + ' 元 ' + big.length);
+  ok(sp && sp.size === png.length && /\.png$/.test(sp.name), '小さい写真もそのまま');
   return p;
 });
 
