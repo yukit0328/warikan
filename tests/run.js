@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'keihi.html'), 'utf8');
 // テスト用に、中の関数を window.__t から呼べるようにしたページを作る
-const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot};\n`;
+const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings};\n`;
 const i = SRC.lastIndexOf('</script>');
 const PAGE = SRC.slice(0, i) + HOOK + SRC.slice(i);
 
@@ -805,6 +805,48 @@ test('写真のアップロード：大きい写真も小さい写真も原寸�
   const jb = ev.find(v => v.mime === 'image/jpeg'), sp = ev.find(v => v.mime === 'image/png');
   ok(jb && jb.size === big.length, '大きい写真は原寸のまま: ' + JSON.stringify(ev) + ' 元 ' + big.length);
   ok(sp && sp.size === png.length && /\.png$/.test(sp.name), '小さい写真もそのまま');
+  return p;
+});
+
+test('電子取引：承認済みの事業のPDF・メール請求書だけを事業_電子取引へ置き、直すときは old に残す', async b => {
+  const E = (o) => ({ status: 'done', payMethod: '個人カード', category: '旅費交通費', ...o });
+  const p = await open(b, {
+    expenses: { a: E({ date: '2026-11-14', amount: 2300, vendor: 'GO' }), c: E({ date: '2026-11-13', amount: 2300, vendor: 'GO' }), d: E({ date: '2026-03-31', amount: 500, vendor: '古い店' }),
+      f: E({ date: '2026-11-20', amount: 800, vendor: 'カフェ' }), g: E({ date: '2026-11-21', amount: 900, vendor: 'ネット', status: 'applied' }) },
+    evidence: { va: { expenseId: 'a', kind: 'pdf', src: 'drive-bill', fileId: 'trial-a', name: '2026-11-14_a_261113_GO乗車_2300.pdf' },
+      vc: { expenseId: 'c', kind: 'pdf', fileId: 'trial-c', name: '2026-11-14_c_receipt.pdf' }, vd: { expenseId: 'd', kind: 'pdf', fileId: 'trial-d', name: 'x.pdf' },
+      vf: { expenseId: 'f', kind: 'photo', fileId: 'trial-f', name: '2026-11-20_f.jpg' }, vg: { expenseId: 'g', kind: 'pdf', fileId: 'trial-g', name: 'g.pdf' } }
+  });
+  await p.evaluate(() => __t.syncDenshi()); await p.waitForTimeout(300);
+  let d = await p.evaluate(() => __t.sets().denshi || {});
+  eq(Object.keys(d).sort(), ['trial-a', 'trial-c'], '承認済み・4/1以後・PDFだけ（紙の写真・申請中・3月は置かない）');
+  eq([d['trial-a'].name, d['trial-a'].year, d['trial-a'].inbox], ['261113_GO_2300.pdf', '2026', '261113_GO乗車_2300.pdf'], '発行日はメール請求書の名前の日付');
+  eq(d['trial-c'].name, '261113_GO_2300_2.pdf', '同じ名前は _2');
+  // 写真を「メール・Webでもらった」にすると置く
+  await p.evaluate(() => __t.store().setSettings({ ...__t.sets(), denshiWeb: { 'trial-f': true } })); await p.waitForTimeout(300);
+  await p.evaluate(() => __t.syncDenshi()); await p.waitForTimeout(300);
+  d = await p.evaluate(() => __t.sets().denshi);
+  eq(d['trial-f']?.name, '261120_カフェ_800.jpg', 'スクショも置く');
+  // 金額を直す → 元は old、新しい名前で置き直す
+  await p.evaluate(() => { const e = __t.ex().find(x => x.id === 'a'); const n = { ...e, amount: 2400 }; delete n.id; return __t.store().setExpense('a', n); }); await p.waitForTimeout(300);
+  eq(await p.evaluate(() => __t.denshiPlan().map(x => x.act + ':' + x.fid)), ['fix:trial-a'], '直す予定');
+  await p.evaluate(() => __t.syncDenshi()); await p.waitForTimeout(300);
+  d = await p.evaluate(() => __t.sets().denshi);
+  eq(d['trial-a'].name, '261113_GO_2400.pdf', '新しい名前'); ok(/^261113_GO_2300_bk\d{12}\.pdf$/.test(d['trial-a'].old[0].name), 'old に元の名前_bk日時: ' + d['trial-a'].old[0].name);
+  ok(d['trial-a'].fileId !== 'trial-a', '写しを置く');
+  const h = await p.evaluate(async () => (await __t.store().allHistory()).map(x => x.note || '').find(n => n.startsWith('電子取引の証憑を直しました')));
+  ok(h && h.includes('元のファイル名：261113_GO_2300.pdf') && h.includes('金額 2300→2400') && h.includes('直した日：') && h.includes('理由：'), '履歴に直した日・元の名前・内容・理由: ' + h);
+  // 私用になったら old へ移すだけ
+  await p.evaluate(() => { const e = __t.ex().find(x => x.id === 'c'); const n = { ...e, status: 'private' }; delete n.id; return __t.store().setExpense('c', n); }); await p.waitForTimeout(300);
+  await p.evaluate(() => __t.syncDenshi()); await p.waitForTimeout(300);
+  d = await p.evaluate(() => __t.sets().denshi);
+  eq([d['trial-c'].fileId, d['trial-c'].gone, d['trial-c'].old.length], [null, true, 1], '私用は old だけ');
+  eq(await p.evaluate(() => __t.denshiPlan().length), 0, 'もうすることはない');
+  // 受け箱から消してよい一覧
+  await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(300);
+  const txt = await p.textContent('#denshiInbox'); ok(txt.includes('261113_GO乗車_2300.pdf') && txt.includes('1件'), '受け箱の一覧: ' + txt);
+  await p.click('#denshiInboxDone'); await p.waitForTimeout(300);
+  eq(await p.textContent('#denshiInbox'), '', '消したら一覧から外れる');
   return p;
 });
 
