@@ -517,6 +517,11 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <h3>請求書のファイル名を直す</h3>
       <p class="note" style="margin:4px 0">ドライブの「メール請求書」でファイル名を変えたとき、見回りが新しい名前を届けます。押すと前と後の名前の一覧が出て、確かめてから直します。証憑の記録は消さずに、表示の名前・このアプリのドライブのファイル名を変えて、履歴に前の名前を残します。</p>
       <button class="sub small" id="billFix">請求書のファイル名を直す</button>
+      <h3>電子取引の保存（事業_電子取引）</h3>
+      <p class="note" style="margin:4px 0">メール・Webで受け取った領収書・請求書で、承認済みの事業の経費（26/4/1以後）に付いたものを、ドライブの「事業_電子取引\年」へ <b>発行日(yymmdd)_取引先_金額</b> の名前で移します（コピーしないので1部だけ）。置いたあとは書き換えません。金額などを直したときや私用・削除になったときは、元のファイルを同じ年の old に残して置き直します。紙の写真は経費レシートのままです。</p>
+      <p class="note" id="denshiInfo" style="margin:4px 0"></p>
+      <div class="row"><button class="sub small shrink" id="denshiRun">いま置く</button><span></span></div>
+      <div id="denshiInbox"></div>
       <h3>全項目CSV（ほかの会計ソフト用）</h3>
       <button class="sub small" id="allCsv">全項目CSVをダウンロード</button>
     </section>
@@ -675,7 +680,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-05a';
+const VERSION = '2026-12-11a';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -1411,7 +1416,7 @@ function renderRecurring() {
   $('recList').innerHTML = list.length ? `<table><tr><th>名前</th><th>毎月</th><th class="num">金額</th><th>科目・支払方法</th></tr>${list.map(r => `<tr data-id="${r.id}" style="cursor:pointer"><td>${esc(r.name)}</td><td>${r.day}日</td><td class="num">${yen(r.amount)}</td><td>${esc(r.category)}・${esc(r.payMethod)}${r.ratio < 100 ? `（${r.ratio}%）` : ''}</td></tr>`).join('')}</table>` : '<p class="empty">まだありません。</p>';
   $('recList').querySelectorAll('tr[data-id]').forEach(el => el.onclick = () => openRec(el.dataset.id));
 }
-function render() { needRcSoon(); refreshSelects(); renderList(); renderStatements(); renderConsultTab(); renderHome(); renderBell(); if (tab === 'profile') renderProfile(); if (tab === 'dm') renderDm(); if (tab === 'fix') renderFix(); if (tab === 'cal') renderCal(); renderRecurring(); renderExportPreview(); if (editing && !$('editSheet').classList.contains('hidden')) { renderEvidence(); renderConsult(); } }
+function render() { needRcSoon(); refreshSelects(); renderList(); renderStatements(); renderConsultTab(); renderHome(); renderBell(); if (tab === 'profile') renderProfile(); if (tab === 'dm') renderDm(); if (tab === 'fix') renderFix(); if (tab === 'cal') renderCal(); renderRecurring(); renderExportPreview(); if (editing && !$('editSheet').classList.contains('hidden')) { renderEvidence(); renderConsult(); } renderDenshi(); denshiSoon(); }
 
 // ----- キャラ（フォローしている4人）-----
 // 経費くん＝事業の経費、家計簿くん＝私用（家計）、節税くん・ベテランくん＝相談（DM）
@@ -2105,6 +2110,7 @@ async function upFlushInner() {
   await Promise.all([prep, worker(), worker()]);   // 原本は重いので2枚ずつ
   await upShow();
   if (!upWaiting) toast(`写真${n}枚をドライブに保存しました`);
+  denshiSoon();
 }
 async function upSend(j) {
   // 前回、証憑の記録まで済んだところで閉じられていたら、送り直さずに一時置き場から消すだけ
@@ -2952,8 +2958,19 @@ $('eUseSave').onclick = async () => {
 };
 function renderEvidence() {
   const list = evOf(editing);
-  $('eEv').innerHTML = list.length ? list.map(v => `<div class="ev">${v.kind === 'photo' && TRIAL && /^data:image\//.test(v.link || '') ? `<img src="${v.link}" alt="">` : ''}<div class="info"><b>${v.kind === 'pdf' ? 'PDF' : '写真'}</b>　${esc(evName(v))}<br><span class="note">保存 ${fmtTime(v.uploadedAt)}・指紋 ${esc((v.sha256 || '').slice(0, 12))}…</span></div>${v.link && !TRIAL && /^https:\/\//.test(v.link) ? `<a class="btnlike sub small" href="${esc(v.link)}" target="_blank" rel="noopener">開く</a>` : ''}</div>`).join('') : '<p class="empty">まだありません。</p>';
+  $('eEv').innerHTML = list.length ? list.map(v => `<div class="ev">${v.kind === 'photo' && TRIAL && /^data:image\//.test(v.link || '') ? `<img src="${v.link}" alt="">` : ''}<div class="info"><b>${v.kind === 'pdf' ? 'PDF' : '写真'}</b>　${esc(evName(v))}<br><span class="note">保存 ${fmtTime(v.uploadedAt)}・指紋 ${esc((v.sha256 || '').slice(0, 12))}…</span>${evDenshiNote(v)}</div>${v.link && !TRIAL && /^https:\/\//.test(v.link) ? `<a class="btnlike sub small" href="${esc(v.link)}" target="_blank" rel="noopener">開く</a>` : ''}</div>`).join('') : '<p class="empty">まだありません。</p>';
+  $('eEv').querySelectorAll('[data-web]').forEach(el => el.onchange = async () => {
+    const w = { ...(settings.denshiWeb || {}) }; if (el.checked) w[el.dataset.web] = true; else delete w[el.dataset.web];
+    settings = { ...settings, denshiWeb: w }; await store.setSettings(settings); toast(el.checked ? '電子取引の証憑にしました（承認済みなら事業_電子取引へ置きます）' : '紙のレシートの写真に戻しました'); denshiSoon();
+  });
   renderBillPick();
+}
+// 証憑の電子取引の印：置いた場所、写真なら「メール・Webでもらった」の切り替え（置いたあとは変えられない）
+function evDenshiNote(v) {
+  const r = v.fileId && denshiRecs()[v.fileId];
+  if (r?.fileId) return `<br><span class="note">📁 ${esc(DENSHI_ROOT)}\\${esc(r.year)}\\${esc(r.name)}</span>`;
+  if (v.kind !== 'photo' || !v.fileId) return '';
+  return `<br><label class="note" style="display:inline-flex;gap:4px;align-items:center;margin:2px 0 0"><input type="checkbox" data-web="${esc(v.fileId)}" style="width:auto"${settings.denshiWeb?.[v.fileId] ? ' checked' : ''}>メール・Webでもらった（電子取引）</label>`;
 }
 function readForm(e) {
   const out = { ...e };
@@ -4002,7 +4019,7 @@ $('billFix').onclick = async () => {
   for (const f of fx) {
     const e = expenses.find(x => x.id === f.v.expenseId); if (!e) { ng++; continue; }
     try {
-      if (!TRIAL && f.v.fileId && !/^trial-/.test(f.v.fileId)) await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.v.fileId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: f.after }) });
+      if (!TRIAL && f.v.fileId && !/^trial-/.test(f.v.fileId) && !denshiRecs()[f.v.fileId]) await driveFetch(`https://www.googleapis.com/drive/v3/files/${f.v.fileId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: f.after }) });
       const next = { ...e, evNames: { ...(e.evNames || {}), [f.v.id]: f.after } }; delete next.id;
       await store.setExpense(e.id, clean(next));
       await store.addHistory({ expenseId: e.id, action: 'edit', by: user?.email || 'trial', note: `証憑のファイル名を直しました：${f.before.slice(0, 90)} ⇒ ${f.after.slice(0, 90)}（ドライブの請求書の名前が変わったため）`, before: snap(e), after: snap(next) });
@@ -4013,6 +4030,140 @@ $('billFix').onclick = async () => {
   billOld = [];
   toast(`${n}件 のファイル名を直しました${ng ? `（${ng}件 は直せませんでした）` : ''}`); await matchBills(); render();
 };
+// =============================================================
+// 電子取引の保存（26/12/08 Yuki 決定、12/11 実装）
+// メール・Webで受け取った証憑で、承認済みの事業の経費（26/4/1以後）に付いたものを
+// ドライブの「事業_電子取引\YYYY」へ「発行日yymmdd_取引先_金額.拡張子」で移す（コピーしない＝1部だけ）。
+// 置いたあとは書き換えない。直すとき（名前が変わる・私用や削除になった）は、元を同じ年の old へ
+// 「名前_bkyymmddhhmmss.拡張子」で移し、正しい名前の写しを置く。記録は settings.denshi（ドライブのファイルIDごと）。
+// フォルダはアプリが作る（drive.file のため。作ったあと Yuki が 20_01.経費・領収書 の下へ移す）。
+// メール請求書（受け箱）の写しは、ここに置いたものを月1回 Yuki が消す（12/11 Yuki 決定）。アプリからは消せない
+// =============================================================
+const DENSHI_ROOT = '事業_電子取引', DENSHI_FROM = '2026-04-01';
+const INBOX_URL = 'https://drive.google.com/drive/folders/1yMMd7lr9UBDoTFFhCWw6pgz4Hyl_esph';
+const denshiRecs = () => settings.denshi || {};
+// 電子取引の証憑か：メール請求書から来たもの・PDF・「メール・Webでもらった」印の写真やスクショ
+const isDenshiEv = v => v.src === 'drive-bill' || v.kind === 'pdf' || !!settings.denshiWeb?.[v.fileId];
+const denshiTarget = e => !!e && !e.deleted && e.status === 'done' && !!e.date && e.date >= DENSHI_FROM && (+e.amount || 0) > 0;
+const yymmdd = d => String(d || '').replace(/-/g, '').slice(2, 8);
+// 発行日：メール請求書は元のファイル名の日付（yymmdd_…）、それ以外は経費の日付
+function denshiDate(v, e) {
+  const n = v.name || '', i = n.indexOf(`_${v.expenseId}_`), m = i >= 0 ? n.slice(i + v.expenseId.length + 2).match(/^(\d{6})(?!\d)/) : null;
+  return m ? m[1] : yymmdd(e.date);
+}
+const denshiPart = s => String(s || '').replace(/[\\/:*?"<>|\s_]/g, '').slice(0, 30) || '取引先不明';
+function denshiBase(v, e) { return `${denshiDate(v, e)}_${denshiPart(e.vendor || e.item)}_${Math.round(+e.amount)}`; }
+const denshiExt = v => (String(v.name || '').match(/\.([a-z0-9]+)$/i) || [, v.kind === 'pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
+// 元のメール請求書の名前（経費レシートでの名前「日付_経費ID_元の名前」から取り出す）
+const inboxName = v => { const n = String(v.name || ''), i = n.indexOf(`_${v.expenseId}_`); return i >= 0 ? n.slice(i + v.expenseId.length + 2) : n; };
+// 同じ年に同じ名前があれば末尾 _2・_3…
+function denshiName(base, ext, year, selfFid) {
+  const used = new Set(Object.entries(denshiRecs()).filter(([k, r]) => k !== selfFid && r.year === year && r.fileId).map(([, r]) => r.name));
+  for (let n = 1; ; n++) { const nm = `${base}${n > 1 ? '_' + n : ''}.${ext}`; if (!used.has(nm)) return nm; }
+}
+const bkStamp = () => { const d = new Date(Date.now() + 9 * 3600e3).toISOString(); return d.slice(2, 4) + d.slice(5, 7) + d.slice(8, 10) + d.slice(11, 13) + d.slice(14, 16) + d.slice(17, 19); };
+const bkName = n => { const m = String(n).match(/^(.*?)(\.[a-z0-9]+)?$/i); return `${m[1]}_bk${bkStamp()}${m[2] || ''}`; };
+async function denshiFolders(year) {
+  const root = await driveFolder(DENSHI_ROOT), y = await driveFolder(year, root), old = await driveFolder('old', y);
+  return { root, y, old };
+}
+const realFid = f => f && !TRIAL && !/^trial-/.test(f);
+async function driveMove(fid, to, name) {
+  if (!realFid(fid)) return;
+  const cur = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${fid}?fields=parents`)).json();
+  const rm = (cur.parents || []).filter(p => p !== to).join(',');
+  await driveFetch(`https://www.googleapis.com/drive/v3/files/${fid}?addParents=${to}${rm ? '&removeParents=' + rm : ''}&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+}
+async function driveCopy(fid, to, name) {
+  if (!realFid(fid)) return 'trial-' + newId();
+  const f = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${fid}/copy?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, parents: [to] }) })).json();
+  return f.id;
+}
+// いまの状態から「すること」の一覧を作る（ドライブには触らない）
+function denshiPlan() {
+  const recs = denshiRecs(), byFid = {}, out = [];
+  for (const v of evidence) if (v.fileId) (byFid[v.fileId] ||= []).push(v);
+  for (const [fid, vs] of Object.entries(byFid)) {
+    const pairs = vs.map(v => [v, expenses.find(e => e.id === v.expenseId)]).filter(p => p[1]);
+    const live = pairs.filter(([, e]) => !e.deleted), tgt = live.find(([v, e]) => denshiTarget(e) && isDenshiEv(v));
+    const rec = recs[fid];
+    if (tgt) {
+      const [v, e] = tgt, base = denshiBase(v, e), year = '20' + base.slice(0, 2);
+      if (!rec) out.push({ act: 'put', fid, v, e, base, year });
+      else if (!rec.fileId || rec.base !== base || rec.year !== year) out.push({ act: 'fix', fid, v, e, base, year, rec });
+    } else if (rec?.fileId && (!live.length || live.every(([, e]) => e.status === 'private'))) out.push({ act: 'retire', fid, rec, e: pairs[0]?.[1] });
+  }
+  return out;
+}
+let denshiBusy = false, denshiTimer = 0;
+function denshiSoon() { if (!loaded || (!TRIAL && !tokenFresh())) return; clearTimeout(denshiTimer); denshiTimer = setTimeout(() => syncDenshi().catch(err => console.warn('denshi', err)), 4000); }
+async function saveDenshi(fid, rec) {
+  settings = { ...settings, denshi: { ...denshiRecs(), [fid]: rec } };
+  await store.setSettings(settings);
+}
+async function syncDenshi(manual = false) {
+  if (denshiBusy || !loaded) return 0;
+  denshiBusy = true; let n = 0, ng = 0;
+  try {
+    const who = user?.email || 'trial';
+    for (const p of denshiPlan()) {
+      try {
+        const old = p.rec ? { ...p.rec } : null;
+        if (p.act === 'put') {
+          const ext = denshiExt(p.v), name = denshiName(p.base, ext, p.year, p.fid), f = TRIAL ? null : await denshiFolders(p.year);
+          await driveMove(p.fid, f?.y, name);
+          await saveDenshi(p.fid, { name, base: p.base, fileId: p.fid, year: p.year, at: Date.now(), expenseId: p.e.id, src: p.v.src || '', inbox: p.v.src === 'drive-bill' ? inboxName(p.v) : '', old: [] });
+          await store.addHistory({ expenseId: p.e.id, action: 'edit', by: who, note: `電子取引の証憑を「${DENSHI_ROOT}\\${p.year}\\${name}」に置きました`, before: snap(p.e), after: snap(p.e) });
+        } else {
+          // 直す：今のファイルを同じ年の old へ（名前_bk日時）。置き直すなら、その写しを正しい名前で置く
+          const src = old.fileId || old.old?.at(-1)?.fileId, olds = [...(old.old || [])];
+          let fileId = null, name = old.name, year = old.year;
+          if (p.act === 'fix') {
+            const ext = denshiExt(p.v); year = p.year; name = denshiName(p.base, ext, year, p.fid);
+            const f = TRIAL ? null : await denshiFolders(year);
+            fileId = await driveCopy(src, f?.y, name);
+          }
+          if (old.fileId) {
+            const bn = bkName(old.name), f = TRIAL ? null : await denshiFolders(old.year);
+            await driveMove(old.fileId, f?.old, bn);
+            olds.push({ fileId: old.fileId, name: bn, at: Date.now() });
+          }
+          const nr = { ...old, name, base: p.act === 'fix' ? p.base : old.base, fileId, year, at: Date.now(), expenseId: p.e?.id || old.expenseId, old: olds }; delete nr.gone; if (!fileId) nr.gone = true;
+          await saveDenshi(p.fid, nr);
+          // 規程の「訂正・削除」の記録を兼ねる（12/11 Yuki）：直した日・元のファイル名・直した内容・理由
+          const pa = String(old.base || '').split('_'), pb = String(p.base || '').split('_'), lab = ['発行日', '取引先', '金額'];
+          const what = p.act === 'fix' ? lab.map((l, i) => pa[i] !== pb[i] ? `${l} ${pa[i] ?? '?'}→${pb[i]}` : '').filter(Boolean).join('、') || `置き場所 ${old.year}→${year}` : (p.e?.deleted ? '経費を削除' : '私用に変更');
+          const why = p.act === 'fix' ? '経費の日付・取引先・金額を直したため' : '事業の経費でなくなったため';
+          if (p.e) await store.addHistory({ expenseId: p.e.id, action: 'edit', by: who, note: `電子取引の証憑を直しました。直した日：${today()} ${new Date().toTimeString().slice(0, 5)}／元のファイル名：${old.name}（${old.year}\\old に「${olds.at(-1)?.name || old.name}」で残しました）／直した内容：${what}${fileId ? `（新しく「${year}\\${name}」を置きました）` : '（新しくは置いていません）'}／理由：${why}`, before: snap(p.e), after: snap(p.e) });
+        }
+        n++;
+      } catch (err) { console.warn('denshi', err); ng++; if (String(err?.message).includes('drive-auth')) break; }
+    }
+  } finally { denshiBusy = false; }
+  if (manual || n) toast(n || ng ? `電子取引の証憑を ${n}件 置きました${ng ? `（${ng}件 はできませんでした）` : ''}` : '置くものはありません');
+  if (tab === 'export') renderDenshi();
+  return n;
+}
+// 受け箱（メール請求書）から消してよいファイル：事業_電子取引に置いた、メール請求書から来たもの
+const inboxLeft = () => Object.entries(denshiRecs()).filter(([, r]) => r.src === 'drive-bill' && r.inbox && !r.inboxDone);
+function renderDenshi() {
+  const info = $('denshiInfo'); if (!info) return;
+  const recs = Object.values(denshiRecs()), plan = denshiPlan();
+  info.textContent = `置いたもの ${recs.filter(r => r.fileId).length}件・まだ ${plan.filter(p => p.act === 'put').length}件・直すもの ${plan.filter(p => p.act !== 'put').length}件`;
+  const l = inboxLeft(), box = $('denshiInbox');
+  box.innerHTML = l.length ? `<p class="note" style="margin:8px 0 4px"><b>受け箱から消してよいファイル（${l.length}件）</b>：事業_電子取引に置いたので、<a href="${INBOX_URL}" target="_blank" rel="noopener">メール請求書</a>の中の次のファイルは消して構いません（月1回でOK）。消したら下のボタンを押してください。</p><ul class="note" style="margin:0 0 6px 18px">${l.slice(0, 50).map(([, r]) => `<li>${esc(r.inbox)}</li>`).join('')}${l.length > 50 ? `<li>…ほか ${l.length - 50}件</li>` : ''}</ul><button class="sub small" id="denshiInboxDone" type="button">消したので一覧から外す</button>` : '';
+  const b = $('denshiInboxDone'); if (b) b.onclick = async () => {
+    if (!confirm(`受け箱の ${l.length}件 を消した、として一覧から外します。よいですか？`)) return;
+    const d = { ...denshiRecs() }; for (const [k] of l) d[k] = { ...d[k], inboxDone: Date.now() };
+    settings = { ...settings, denshi: d, inboxClearedAt: Date.now() }; await store.setSettings(settings); toast('外しました'); renderDenshi();
+  };
+}
+$('denshiRun').onclick = async () => {
+  if (!(await ensureDrive())) return;
+  if (!TRIAL) { try { await denshiFolders(today().slice(0, 4)); } catch (err) { toast(driveErrText(err)); return; } }   // 置くものがなくてもフォルダは作る
+  await syncDenshi(true);
+};
+
 $('bkDl').onclick = async () => download(await backupBlob(), `経費バックアップ_${today()}.json`);
 $('bkDrive').onclick = async () => {
   if (!(await ensureDrive())) return;
