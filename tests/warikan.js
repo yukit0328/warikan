@@ -124,6 +124,22 @@ test('受け取る側には「PayPayで送る」を出さない', async b => {
   return p;
 });
 
+test('「全員の分」がある割り勘に新しい人が名前を入れて加わっても、聞かずに「全員」のまま（新しい人も含めて割る）', async b => {
+  const p = await open(b, '#k=' + K, { ['warikan-demo-' + K]: JSON.stringify(DATA), 'warikan-guide-seen': '1' });
+  ok(await visible(p, '#whoModal'), '「あなたは誰？」');
+  await p.fill('#whoName', 'いくお'); await p.click('#whoForm button[type=submit]'); await p.waitForTimeout(500);
+  ok(!(await p.locator('#askAdd').count()), '含めるかを聞く画面はない');
+  const d = JSON.parse(await p.evaluate(k => localStorage.getItem('warikan-demo-' + k), K));
+  ok(JSON.stringify(d.expenses.e1.participants) === '["__all__"]', '全員のまま: ' + JSON.stringify(d.expenses.e1.participants));
+  ok(Object.values(d.members).some(m => m.name === 'いくお'), 'いくおが追加された');
+  await p.fill('#mName', 'B'); await p.click('#memberForm button[type=submit]'); await p.waitForTimeout(400);
+  ok((await p.locator('#toast').innerText()).includes('「全員の分」1件にも入ります'), 'お知らせ');
+  const d2 = JSON.parse(await p.evaluate(k => localStorage.getItem('warikan-demo-' + k), K));
+  ok(JSON.stringify(d2.expenses.e1.participants) === '["__all__"]', 'メンバー欄から追加しても全員のまま');
+  ok((await p.locator('#resultBody').innerText()).includes('500円'), '4人で割る（2000円→1人500円）');
+  return p;
+});
+
 (async () => {
   const b = await chromium.launch();
   let fail = 0;

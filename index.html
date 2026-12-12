@@ -104,7 +104,6 @@ button.off{background:#f1f3f5;color:#9aa4ad;border-color:#dde2e6}
 .photo label{display:flex;align-items:center;gap:6px;margin:0;font-weight:400;font-size:14px}
 #viewerBody img{width:100%;border-radius:8px;border:1px solid var(--line)}
 #viewer{z-index:35}
-#askAdd{z-index:40}
 .mebar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px 14px;margin:0 0 14px;font-size:14px}
 .mebar b{font-size:16px}
 #whoChips button{font-size:16px;padding:10px 16px}
@@ -402,16 +401,6 @@ button.about{font:inherit;font-size:12px;font-weight:700;cursor:pointer}
   </div>
 </div>
 <div class="toast" id="toast"></div>
-<div class="overlay hidden" id="askAdd">
-  <div class="dialog">
-    <div class="dialog-h" id="askTitle"></div>
-    <p class="note" id="askText" style="margin:6px 0 0"></p>
-    <div class="dialog-list" id="askList"></div>
-    <button id="askYes" class="wide">含める</button>
-    <button id="askNo" class="sub wide" style="margin-top:8px">含めない（これからの支払いだけ）</button>
-    <button id="askCancel" class="linkbtn" style="display:block;margin:12px auto 0">追加をやめる</button>
-  </div>
-</div>
 
 <script type="module">
 // ===== Firebase の設定値（コンソールの firebaseConfig をここに貼る）=====
@@ -885,18 +874,6 @@ function endEdit() {
   const me = lsGet(meKey());
   if (members.some(m => m.id === me)) $('fPayer').value = me;
   renderFormOptions();
-}
-
-// メンバー追加時に、これまでの「全員の分」に含めるかを聞く。'yes' / 'no' / 'cancel' を返す
-function askInclude(name, list) {
-  $('askTitle').textContent = `${name} さんを、これまでの「全員の分」に含めますか？`;
-  $('askText').textContent = `含めると、下の${list.length}件を ${name} さんも入れて割り直します。含めない場合は、今いるメンバーだけの支払いとして残ります。`;
-  $('askList').innerHTML = list.map(e => `${esc(fmtDate(e.date))} ${esc(e.title)} ${money(e)}`).join('<br>');
-  $('askAdd').classList.remove('hidden');
-  return new Promise(res => {
-    const done = v => { $('askAdd').classList.add('hidden'); res(v); };
-    $('askYes').onclick = () => done('yes'); $('askNo').onclick = () => done('no'); $('askCancel').onclick = () => done('cancel');
-  });
 }
 
 async function run(p, okMsg) {
@@ -1506,17 +1483,9 @@ async function addMemberFlow(name, onId) {
     if (!name) return null;
     if (members.some(m => m.name === name)) { alert('同じ名前のメンバーがいます'); return null; }
     const order = members.reduce((mx, m) => Math.max(mx, m.order ?? 0), 0) + 1;
-    const allExp = expenses.filter(isAll);
-    if (allExp.length) {
-      const ans = await askInclude(name, allExp);
-      if (ans === 'cancel') return null;
-      if (ans === 'no') {
-        // これまでの「全員の分」を、今いるメンバーだけの支払いに切り替える
-        const ids = members.map(m => m.id);
-        for (const e of allExp) { if (!(await run(store.updateExpense(e.id, { participants: ids })))) return null; logChange('edit', e.id, snap(e), snap({ ...e, participants: ids })); }
-      }
-    }
-    try { const { id, done } = store.addMember(name, order); if (onId) onId(id); await done; toast(`${name} さんを追加しました`); return id; }
+    // 「全員の分」の支払いは、あとから追加した人も必ず含める（含めるかは聞かない。Yuki 2026-12-12）
+    const allCount = expenses.filter(isAll).length;
+    try { const { id, done } = store.addMember(name, order); if (onId) onId(id); await done; toast(allCount ? `${name} さんを追加しました（これまでの「全員の分」${allCount}件にも入ります）` : `${name} さんを追加しました`, allCount ? 3500 : undefined); return id; }
     catch (err) { console.error(err); alert('保存できませんでした。通信状態を確認して、もう一度お試しください。'); return null; }
 }
 
