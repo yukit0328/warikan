@@ -140,6 +140,27 @@ test('「全員の分」がある割り勘に新しい人が名前を入れて�
   return p;
 });
 
+test('おてつだいAIの日付の質問に「日付を直す」「このままでいい」ボタン。押すと押した人の名前で記録され、ボタンは消える', async b => {
+  const d = JSON.parse(JSON.stringify(DATA)), t0 = now - 60000;
+  d.messages = {
+    q1: { text: '@ゆうき レシートの日付は 2026/11/07 でした。下のボタンで選んでください。', by: 'auto', expenseId: 'e1', dateAsk: '2026-11-07', createdAt: t0 },
+    q2: { text: '@ゆうき レシートの日付は 2026/11/7 でした。今はご自身が入力した日付の 11/8 で入っています。', by: 'auto', expenseId: 'e2', createdAt: t0 } };
+  d.expenses.e2 = { ...d.expenses.e1, title: '夕食' };
+  const p = await open(b, '#k=' + K, { ['warikan-demo-' + K]: JSON.stringify(d), ['warikan-me-' + K]: 'a', 'warikan-guide-seen': '1' });
+  ok(await p.locator('#boardBody [data-dans]').count() === 4, '2件の質問にボタン2つずつ（古い質問も本文から）');
+  ok((await p.locator('#boardBody [data-dans="fix"]').first().innerText()).includes('11/7'), 'レシートの日付を出す');
+  await p.click('#boardBody [data-dans="fix"][data-eid="e1"]'); await p.waitForTimeout(300);
+  await p.click('#boardBody [data-dans="keep"][data-eid="e2"]'); await p.waitForTimeout(300);
+  const st = JSON.parse(await p.evaluate(k => localStorage.getItem('warikan-demo-' + k), K));
+  const ans = Object.values(st.messages).filter(m => m.dateAns);
+  ok(ans.length === 2, '2件記録: ' + ans.length);
+  ok(ans.some(m => m.expenseId === 'e1' && m.dateAns === 'fix' && m.by === 'a') && ans.some(m => m.expenseId === 'e2' && m.dateAns === 'keep' && m.by === 'a'), JSON.stringify(ans));
+  ok(st.expenses.e1.date === '2026-11-08', 'アプリは日付を変えない（おてつだいAIが直す）');
+  ok(await p.locator('#boardBody [data-dans]').count() === 0, 'ボタンは消える');
+  ok((await p.locator('#boardBody').innerText()).includes('A さんが「日付を直す」を選びました'), '誰が選んだか出る');
+  return p;
+});
+
 (async () => {
   const b = await chromium.launch();
   let fail = 0;
