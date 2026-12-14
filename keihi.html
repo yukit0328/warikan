@@ -447,6 +447,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <h2>年の集計（青色申告決算書）</h2>
       <p class="lead">1年分の売上と承認済みの経費をまとめます。経費は勘定科目ごとに、家事按分のあとの事業分で出します。国税庁の「確定申告書等作成コーナー」で青色申告決算書を作るとき、この数字を写します。</p>
       <div class="row"><div><label for="yYear">年</label><select id="yYear"></select></div><button class="sub small shrink" id="yCsv" type="button" style="align-self:end">CSVで保存</button></div>
+      <div class="row" style="margin-top:6px"><button class="sub small shrink" id="yPrint" type="button">決算書の数字を印刷（PDF）</button><span></span></div>
       <div id="yWarn"></div>
       <h3>損益計算書</h3>
       <div id="yPl"></div>
@@ -454,7 +455,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div id="yBody"></div>
       <h3>月別の売上</h3>
       <div id="yMonths"></div>
-      <h3>貸借対照表（12月31日）</h3>
+      <h3>貸借対照表</h3>
       <div id="yBs"></div>
       <h3>消費税（2割特例・3割特例のめやす）</h3>
       <div id="yTax"></div>
@@ -464,10 +465,11 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div id="yShokyaku"></div>
     </section>
     <section>
-      <h2>売上（入金）</h2>
-      <p class="lead">請求した売上を、入金された日付で入れます。入金先は個人の口座なので、帳簿では「事業主貸／売上高」になります。金額は税込みで入れてください。</p>
+      <h2>売上</h2>
+      <p class="lead">売上は<b>働いた月（稼働月）</b>に入れます。帳簿では稼働月の末日に「売掛金／売上高」、入金された日に「事業主貸／売掛金」になります（入金先は個人の口座なので）。入金がまだなら入金日は空のままで、入ったら「直す」で入れてください。金額は税込みです。</p>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
-        <div><label for="sDate">入金日</label><input type="date" id="sDate"></div>
+        <div style="min-width:140px"><label for="sWork">稼働月</label><input type="month" id="sWork"></div>
+        <div style="min-width:140px"><label for="sDate">入金日（まだなら空）</label><input type="date" id="sDate"></div>
         <div style="flex:1;min-width:140px"><label for="sClient">取引先</label><input type="text" id="sClient" maxlength="60" list="sClients"></div>
         <div><label for="sAmount">金額（税込）</label><input type="number" id="sAmount" inputmode="numeric" min="1"></div>
       </div>
@@ -680,7 +682,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-11a';
+const VERSION = '2026-12-14a';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -3604,15 +3606,21 @@ function yearSum(y) {
   const open = [...new Set(expenses.filter(e => inY(e)).map(e => e.date.slice(0, 7)))].filter(m => !closedMonths()[m]).sort();
   return { rows: [...fixed, ...free, ...misc], notDone, open, total: rows.reduce((s, r) => s + r.biz, 0), over: free.length > FREE_NO.length };
 }
-// 売上：設定の中に持つ（年に十数件なので）。{id, date, client, amount(税込), memo}
-// 直しても番号は変えない（入れたときの入金日とIDで決める）。消すときは取消の印を付けて残す
+// 売上：設定の中に持つ（年に十数件なので）。{id, work(稼働月 YYYY-MM), date(入金日、未入金は空), client, amount(税込), memo}
+// 12/14 Yuki決定：売上は稼働月に計上。稼働月の末日に 売掛金／売上高、入金日に 事業主貸／売掛金。
+// 稼働月のない古い売上は、これまでどおり入金日に 事業主貸／売上高。
+// 直しても番号は変えない（入れたときの日付とIDで決める）。消すときは取消の印を付けて残す
 const allSales = () => Array.isArray(settings.sales) ? settings.sales : [];
-const saleNo = x => x.no || `U${(x.date || '').replace(/[^0-9]/g, '').slice(2, 8)}-${String(x.id).slice(0, 4).toUpperCase()}`;
-const salesOf = y => allSales().filter(x => !x.deleted && (!y || (x.date || '').startsWith(y + '-'))).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+const monthEnd = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; };
+const saleWork = x => /^\d{4}-\d{2}$/.test(x.work || '') ? x.work : '';
+const saleDay = x => saleWork(x) ? monthEnd(saleWork(x)) : (x.date || '');   // 売上に入る日
+const salePaid = x => /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') ? x.date : '';
+const saleNo = x => x.no || `U${saleDay(x).replace(/[^0-9]/g, '').slice(2, 8)}-${String(x.id).slice(0, 4).toUpperCase()}`;
+const salesOf = y => allSales().filter(x => !x.deleted && (!y || saleDay(x).startsWith(y + '-'))).sort((a, b) => saleDay(a).localeCompare(saleDay(b)));
 // 元入金：入れてあればその額。なければ前年末の事業用の資産（備品など）の残り＝元入金（事業主貸・借は元入金に振り替わる）
 const openingSet = y => Object.prototype.hasOwnProperty.call(settings.opening || {}, y);
 const openingOf = y => openingSet(y) ? +settings.opening[y] || 0 : assetOpen(y);
-const saleSnap = x => x ? { no: saleNo(x), date: x.date, client: x.client || '', amount: x.amount, memo: x.memo || '' } : {};
+const saleSnap = x => x ? { no: saleNo(x), work: saleWork(x), date: x.date || '', client: x.client || '', amount: x.amount, memo: x.memo || '' } : {};
 async function saveSales(list, action, before, after) {
   const next = { ...settings, sales: list }; await store.setSettings(next); settings = next;
   await store.addHistory({ expenseId: 'sales', action, by: by(), before: saleSnap(before), after: saleSnap(after) });
@@ -3621,25 +3629,28 @@ async function saveSales(list, action, before, after) {
 let saleEditing = null;
 function saleForm(x) {
   saleEditing = x ? x.id : null;
-  $('sDate').value = x ? x.date : ''; $('sAmount').value = x ? x.amount : ''; $('sMemo').value = x ? x.memo || '' : ''; if (x) $('sClient').value = x.client || '';
+  $('sWork').value = x ? saleWork(x) : ''; $('sDate').value = x ? x.date || '' : ''; $('sAmount').value = x ? x.amount : ''; $('sMemo').value = x ? x.memo || '' : ''; if (x) $('sClient').value = x.client || '';
   $('sAdd').textContent = x ? '直して保存' : '売上を追加'; $('sCancel').classList.toggle('hidden', !x);
-  if (x) $('sDate').scrollIntoView({ block: 'center' });
+  if (x) $('sWork').scrollIntoView({ block: 'center' });
 }
 $('sCancel').onclick = () => saleForm(null);
 $('sAdd').onclick = async () => {
-  const date = $('sDate').value, amount = Math.round(+$('sAmount').value), client = $('sClient').value.trim(), memo = $('sMemo').value.trim();
-  if (!date || !(amount > 0)) return toast('入金日と金額を入れてください');
-  if (isClosed(date)) return toast('締めた月には入れられません');
+  const work = $('sWork').value, date = $('sDate').value, amount = Math.round(+$('sAmount').value), client = $('sClient').value.trim(), memo = $('sMemo').value.trim();
+  if (!work || !(amount > 0)) return toast('稼働月と金額を入れてください');
+  if (date && date < work + '-01') return toast('入金日が稼働月より前です。前受けになるので、税理士に確かめてください');
   const old = saleEditing && allSales().find(v => v.id === saleEditing);
+  const locked = x => isClosed(saleDay(x)) || isClosed(salePaid(x));
+  if (isClosed(monthEnd(work)) && !(old && saleWork(old) === work)) return toast('締めた月には入れられません');
+  if (date && isClosed(date) && !(old && salePaid(old) === date)) return toast('入金日が締めた月です。締めを外してから入れてください');
   if (old) {
-    if (isClosed(old.date)) return toast('締めた月の売上は直せません');
-    const nx = { ...old, no: saleNo(old), date, client, amount, memo, updatedAt: Date.now() };
+    if (locked(old) && (saleWork(old) !== work || old.amount !== amount || (salePaid(old) && salePaid(old) !== date))) return toast('締めた月の売上は、入金日を入れること以外は直せません');
+    const nx = { ...old, no: saleNo(old), work, date, client, amount, memo, updatedAt: Date.now() };
     await saveSales(allSales().map(v => v.id === old.id ? nx : v), 'edit', old, nx); saleForm(null); toast('売上を直しました');
     return;
   }
-  const id = newId(), x = { id, date, client, amount, memo, enteredAt: Date.now() }; x.no = saleNo(x);
+  const id = newId(), x = { id, work, date, client, amount, memo, enteredAt: Date.now() }; x.no = saleNo(x);
   await saveSales([...allSales(), x], 'add', null, x);
-  $('sAmount').value = ''; $('sMemo').value = ''; toast('売上を追加しました');
+  $('sAmount').value = ''; $('sMemo').value = ''; $('sDate').value = ''; toast('売上を追加しました');
 };
 $('sOpenSave').onclick = async () => {
   const y = $('yYear').value, v = Math.round(+$('sOpen').value || 0), was = openingOf(y);
@@ -3655,11 +3666,12 @@ $('sStartSave').onclick = async () => {
 };
 // 開業日・事業をした月数（開業した年は開業月から12月まで）
 const startOf = () => /^\d{4}-\d{2}-\d{2}$/.test(settings.startDate || '') ? settings.startDate : '';
+const openDay = y => startOf().startsWith(y + '-') ? startOf() : y + '-01-01';   // 期首（開業した年は開業日）
 const bizMonths = y => { const st = startOf(); if (!st || +st.slice(0, 4) < +y) return 12; if (+st.slice(0, 4) > +y) return 0; return 13 - +st.slice(5, 7); };
 $('sHistBox').ontoggle = async () => {
   if (!$('sHistBox').open) return;
   const h = (await store.history('sales')).sort((a, b) => ms(b.at) - ms(a.at));
-  const show = o => o && Object.keys(o).length ? (o.start !== undefined ? `開業日 ${o.start ? fmtDate(o.start) : 'なし'}` : o.year ? `${o.year}年 元入金 ${yen(o.opening)}` : o.no ? `${esc(o.no)} ${fmtDate(o.date)} ${esc(o.client)} ${yen(o.amount)}${o.memo ? ' ' + esc(o.memo) : ''}` : esc(o.note || (o.n != null ? o.n + '件' : ''))) : '';
+  const show = o => o && Object.keys(o).length ? (o.start !== undefined ? `開業日 ${o.start ? fmtDate(o.start) : 'なし'}` : o.year ? `${o.year}年 元入金 ${yen(o.opening)}` : o.no ? `${esc(o.no)} ${o.work ? `${+o.work.slice(5)}月稼働 入金${o.date ? fmtDate(o.date) : 'まだ'}` : fmtDate(o.date)} ${esc(o.client)} ${yen(o.amount)}${o.memo ? ' ' + esc(o.memo) : ''}` : esc(o.note || (o.n != null ? o.n + '件' : ''))) : '';
   const name = { add: '追加', edit: '直した', delete: '取り消した', opening: '元入金', start: '開業日' };
   $('sHist').innerHTML = h.length ? `<table><tr><th>日時</th><th>した事</th><th>前</th><th>後</th></tr>${h.map(r => `<tr><td>${fmtTime(r.at)}</td><td>${name[r.action] || esc(r.action)}</td><td>${show(r.before)}</td><td>${show(r.after)}</td></tr>`).join('')}</table>` : '<p class="note">まだありません。</p>';
 };
@@ -3681,19 +3693,32 @@ function renderYear() {
   const st = startOf(), pre = st && st.startsWith(sel.value + '-') ? expenses.filter(e => !e.deleted && e.status !== 'private' && (e.date || '').startsWith(sel.value + '-') && e.date < st && !isAsset(e)).length : 0;
   if (pre) w.push(`開業日（${fmtDate(st)}）より前の経費が ${pre}件 あり、今は経費に入っています。開業費にするかは税理士に確かめてください`);
   if (s.rows.some(r => r.big)) w.push('10万円以上の経費があります。備品なら経費の画面で資産の印（種類・使い始めた日）を付けてください');
-  $('yWarn').innerHTML = w.map(t => `<p class="note" style="color:var(--warn)">※ ${esc(t)}</p>`).join('');
   const y = sel.value, sl = salesOf(y), sales = sl.reduce((t, x) => t + (x.amount || 0), 0), op = openingOf(y), inc = sales - s.total;
+  // 決算前のチェック（12/14 第2段階）：売上の稼働月・売上のない月・期首の元入金
+  const noWork = sl.filter(x => !saleWork(x)).length;
+  if (noWork) w.push(`稼働月のない売上が ${noWork}件 あります（入金日で売上にしています）。「直す」で稼働月を入れてください`);
+  const nowY = today().slice(0, 4), firstM = st && st.startsWith(y + '-') ? +st.slice(5, 7) : st && st.slice(0, 4) > y ? 13 : 1, lastM = y < nowY ? 12 : y === nowY ? +today().slice(5, 7) - 1 : 0, noSaleM = [];
+  for (let m = firstM; m <= lastM; m++) if (!sl.some(x => +saleDay(x).slice(5, 7) === m)) noSaleM.push(m);
+  if (noSaleM.length) w.push(`売上が入っていない月：${noSaleM.map(m => m + '月').join('・')}（稼働しなかった月なら大丈夫です）`);
+  const openAll = assetOpen(y);
+  if (op !== openAll) w.push(`期首の元入金 ${yen(op)} と、期首の資産（備品・売掛金など）${yen(openAll)} が合っていません。貸借対照表の左右がずれます`);
+  const unpaid = sl.filter(x => saleWork(x) && !(salePaid(x) && salePaid(x) <= y + '-12-31')), unpaidT = unpaid.reduce((t, x) => t + x.amount, 0);
+  $('yWarn').innerHTML = `<h3>決算前のチェック</h3>` + (w.length ? w.map(t => `<p class="note" style="color:var(--warn)">※ ${esc(t)}</p>`).join('') : '<p class="note">✓ 気になるところはありません。</p>')
+    + (unpaid.length ? `<p class="note">年末に売掛金として残る売上：${unpaid.length}件 ${yen(unpaidT)}（${unpaid.map(x => `${+saleWork(x).slice(5)}月稼働 ${esc(x.client || '')}`).join('・')}）。翌年に入金されたら入金日を入れます（翌年の帳簿で 事業主貸／売掛金 になります）。</p>` : '');
   const tbl = rows => `<table>${rows.map(r => `<tr><td>${r[0]}</td><td class="num">${r[1]}</td></tr>`).join('')}</table>`;
-  $('yPl').innerHTML = tbl([['① 売上（収入）金額', yen(sales)], ['経費の合計', yen(s.total)], ['<b>青色申告特別控除前の所得</b>', `<b>${yen(inc)}</b>`]]) + `<p class="note">${startOf().startsWith(y + '-') ? `期間：${fmtDate(startOf())} 〜 ${y}/12/31（開業した年）。` : ''}売上原価・専従者給与はまだ入れていません。</p>`;
-  const ms = Array.from({ length: 12 }, (_, i) => sl.filter(x => +x.date.slice(5, 7) === i + 1).reduce((t, x) => t + x.amount, 0));
-  $('yMonths').innerHTML = `<table><tr><th>月</th><th class="num">売上</th></tr>${ms.map((v, i) => `<tr><td>${i + 1}月</td><td class="num">${v ? yen(v) : ''}</td></tr>`).join('')}<tr><td><b>計</b></td><td class="num"><b>${yen(sales)}</b></td></tr></table>`;
-  const lg = ledgerOf(y), cl = n => lg.find(a => a.name === n)?.close || 0;
-  const assets = [['事業主貸', cl('事業主貸')], ...[...ASSET_ACC_SET].map(n => [n, cl(n)]).filter(r => r[1])], aOpen = [...ASSET_ACC_SET].reduce((t, n) => t + assetOpen(y, n), 0);
-  const right = [['事業主借', cl('事業主借')], ['元入金', op], ['青色申告特別控除前の所得', inc]], n = Math.max(assets.length, right.length);
-  $('yBs').innerHTML = `<table><tr><th>資産の部</th><th class="num">期末</th><th>負債・資本の部</th><th class="num">期末</th></tr>
-    ${Array.from({ length: n }, (_, i) => `<tr><td>${assets[i] ? esc(assets[i][0]) : ''}</td><td class="num">${assets[i] ? yen(assets[i][1]) : ''}</td><td>${right[i] ? esc(right[i][0]) : ''}</td><td class="num">${right[i] ? yen(right[i][1]) : ''}</td></tr>`).join('')}
-    <tr><td><b>合計</b></td><td class="num"><b>${yen(assets.reduce((t, r) => t + r[1], 0))}</b></td><td><b>合計</b></td><td class="num"><b>${yen(right.reduce((t, r) => t + r[1], 0))}</b></td></tr></table>
-    <p class="note">売上は個人の口座に入り、経費は個人のお金で払っているので、事業用の預金は持たない形です。${openingSet(y) ? '元入金は入れた額です。' : aOpen ? `元入金は、年のはじめに残っていた備品など ${yen(aOpen)} から出しています。` : ''}</p>`;
+  const ded = Math.min(650000, Math.max(0, inc));
+  $('yPl').innerHTML = tbl([['① 売上（収入）金額', yen(sales)], ['⑦ 差引金額（売上原価なし）', yen(sales)], ['㉜ 経費の計', yen(s.total)], ['㉝ 差引金額', yen(inc)], ['<b>㊸ 青色申告特別控除前の所得金額</b>', `<b>${yen(inc)}</b>`], ['㊹ 青色申告特別控除額', yen(ded)], ['<b>㊺ 所得金額</b>', `<b>${yen(inc - ded)}</b>`]])
+    + `<p class="note">${startOf().startsWith(y + '-') ? `期間：${fmtDate(startOf())} 〜 ${y}/12/31（開業した年）。` : ''}㊹は65万円控除です（複式簿記の帳簿と貸借対照表を付けて、期限内に e-Tax で申告するとき。紙で出すと55万円）。所得より多くは引けません。売上原価・専従者給与・貸倒引当金はありません。</p>`;
+  const ms = Array.from({ length: 12 }, (_, i) => sl.filter(x => +saleDay(x).slice(5, 7) === i + 1).reduce((t, x) => t + x.amount, 0));
+  $('yMonths').innerHTML = `<table><tr><th>月</th><th class="num">売上</th></tr>${ms.map((v, i) => `<tr><td>${i + 1}月</td><td class="num">${v ? yen(v) : ''}</td></tr>`).join('')}<tr><td><b>計</b></td><td class="num"><b>${yen(sales)}</b></td></tr></table><p class="note">稼働月ごとの売上です（決算書2ページの「月別売上（収入）金額」）。</p>`;
+  const lg = ledgerOf(y), cl = n => lg.find(a => a.name === n)?.close || 0, opDay = openDay(y);
+  const assets = ['売掛金', '事業主貸', ...ASSET_ACC_SET].filter(n => n === '事業主貸' || cl(n) || assetOpen(y, n)).map(n => [n, n === '事業主貸' ? null : assetOpen(y, n), cl(n)]);
+  const right = [['事業主借', null, cl('事業主借')], ['元入金', op, op], ['青色申告特別控除前の所得金額', null, inc]], n = Math.max(assets.length, right.length);
+  const c = v => v == null ? '' : yen(v), sum = (rs, k) => rs.reduce((t, r) => t + (r[k] || 0), 0);
+  $('yBs').innerHTML = `<div style="overflow-x:auto"><table style="min-width:560px"><tr><th>資産の部</th><th class="num">期首（${fmtDate(opDay)}）</th><th class="num">期末（${y}/12/31）</th><th>負債・資本の部</th><th class="num">期首</th><th class="num">期末</th></tr>
+    ${Array.from({ length: n }, (_, i) => { const a = assets[i], r = right[i]; return `<tr><td>${a ? esc(a[0]) : ''}</td><td class="num">${a ? c(a[1]) : ''}</td><td class="num">${a ? c(a[2]) : ''}</td><td>${r ? esc(r[0]) : ''}</td><td class="num">${r ? c(r[1]) : ''}</td><td class="num">${r ? c(r[2]) : ''}</td></tr>`; }).join('')}
+    <tr><td><b>合計</b></td><td class="num"><b>${yen(sum(assets, 1))}</b></td><td class="num"><b>${yen(sum(assets, 2))}</b></td><td><b>合計</b></td><td class="num"><b>${yen(sum(right, 1))}</b></td><td class="num"><b>${yen(sum(right, 2))}</b></td></tr></table></div>
+    <p class="note">個人の口座は帳簿に載せない決まりです（12/14）。売上の入金は「事業主貸」、個人のお金で払った経費は「事業主借」になり、事業用の預金は持ちません。${openingSet(y) ? '元入金は入れた額です。' : openAll ? `元入金は、年のはじめに残っていた備品・売掛金など ${yen(openAll)} から出しています。` : ''}翌年の元入金は、この年の期末の資産の合計（＝元入金＋所得＋事業主借−事業主貸）になります。</p>`;
   const dr = depRows(y), dTot = dr.reduce((t, r) => t + r.cost, 0), smallTot = dr.filter(r => r.kind === 'small' && r.cost).reduce((t, r) => t + r.price, 0), smallCap = Math.floor(3000000 * bizMonths(y) / 12);
   const dw = [];
   for (const r of dr) {
@@ -3718,9 +3743,9 @@ function renderYear() {
   $('sNote').textContent = sl.length ? `${y}年の売上 ${sl.length}件・${yen(sales)}` : `${y}年の売上はまだありません`;
   $('sClients').innerHTML = [...new Set(allSales().map(x => x.client).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
   if (!$('sClient').value) $('sClient').value = salesOf().slice(-1)[0]?.client || '';
-  $('sList').innerHTML = sl.length ? `<table><tr><th>入金日</th><th>取引先・メモ</th><th class="num">金額</th><th></th></tr>${sl.map(x => `<tr data-id="${esc(x.id)}"><td>${fmtDate(x.date)}</td><td>${esc(x.client || '')}${x.memo ? `<br><span class="note">${esc(x.memo)}</span>` : ''}</td><td class="num">${yen(x.amount)}<br><span class="note">${esc(saleNo(x))}</span></td><td>${isClosed(x.date) ? '' : '<button class="linkbtn shrink s-edit" type="button">直す</button> <button class="linkbtn shrink s-del" type="button">消す</button>'}</td></tr>`).join('')}</table>` : '';
+  $('sList').innerHTML = sl.length ? `<table><tr><th>稼働月・入金日</th><th>取引先・メモ</th><th class="num">金額</th><th></th></tr>${sl.map(x => `<tr data-id="${esc(x.id)}"><td>${saleWork(x) ? `${+saleWork(x).slice(5)}月稼働<br><span class="note">${salePaid(x) ? '入金 ' + fmtDate(salePaid(x)) : '<b style="color:var(--warn)">未入金（売掛金）</b>'}</span>` : `入金 ${fmtDate(x.date)}<br><span class="note" style="color:var(--warn)">稼働月なし</span>`}</td><td>${esc(x.client || '')}${x.memo ? `<br><span class="note">${esc(x.memo)}</span>` : ''}</td><td class="num">${yen(x.amount)}<br><span class="note">${esc(saleNo(x))}</span></td><td>${isClosed(saleDay(x)) || isClosed(salePaid(x)) ? (salePaid(x) ? '' : '<button class="linkbtn shrink s-edit" type="button">入金日</button>') : '<button class="linkbtn shrink s-edit" type="button">直す</button> <button class="linkbtn shrink s-del" type="button">消す</button>'}</td></tr>`).join('')}</table>` : '';
   $('sList').querySelectorAll('.s-edit').forEach(b => b.onclick = () => saleForm(allSales().find(v => v.id === b.closest('tr').dataset.id)));
-  $('sList').querySelectorAll('.s-del').forEach(b => b.onclick = async () => { const id = b.closest('tr').dataset.id, x = allSales().find(v => v.id === id); if (!x || !confirm(`${fmtDate(x.date)} ${yen(x.amount)} の売上を消しますか？（取り消した記録は残ります）`)) return; const nx = { ...x, no: saleNo(x), deleted: true, deletedAt: Date.now() }; await saveSales(allSales().map(v => v.id === id ? nx : v), 'delete', x, {}); if (saleEditing === id) saleForm(null); });
+  $('sList').querySelectorAll('.s-del').forEach(b => b.onclick = async () => { const id = b.closest('tr').dataset.id, x = allSales().find(v => v.id === id); if (!x || !confirm(`${saleWork(x) ? +saleWork(x).slice(5) + '月稼働' : fmtDate(x.date)} ${yen(x.amount)} の売上を消しますか？（取り消した記録は残ります）`)) return; const nx = { ...x, no: saleNo(x), deleted: true, deletedAt: Date.now() }; await saveSales(allSales().map(v => v.id === id ? nx : v), 'delete', x, {}); if (saleEditing === id) saleForm(null); });
   renderBooks();
   $('yBody').innerHTML = s.rows.length ? `<table><tr><th>決算書の欄</th><th>勘定科目</th><th class="num">件数</th><th class="num">支払額</th><th class="num">事業分</th></tr>${s.rows.map(r => `<tr><td>${r.no}</td><td>${esc(r.cat)}</td><td class="num">${r.n}</td><td class="num">${yen(r.paid)}</td><td class="num"><b>${yen(r.biz)}</b></td></tr>`).join('')}<tr><td></td><td><b>経費の合計</b></td><td></td><td></td><td class="num"><b>${yen(s.total)}</b></td></tr></table>` : '<p class="empty">この年の承認済みの経費はまだありません。</p>';
 }
@@ -3730,7 +3755,7 @@ const CR_SIDE = new Set(['売上高', '事業主借', '元入金']);   // 貸方
 // ----- 減価償却：経費に assetKind（small＝少額減価償却資産 措法28条の2／lump＝一括償却資産／normal＝通常の償却）・useDate（使い始めた日）・assetName・qty -----
 const ASSET_ACC = { small: '工具器具備品', normal: '工具器具備品', lump: '一括償却資産' };
 const ASSET_LABEL = { small: '少額減価償却資産', lump: '一括償却資産', normal: '通常の減価償却' };
-const NOT_COST = new Set(['事業主貸', '工具器具備品', '一括償却資産']);   // 費用でない借方
+const NOT_COST = new Set(['事業主貸', '売掛金', '工具器具備品', '一括償却資産']);   // 費用でない借方
 const isAsset = e => !!ASSET_ACC[e.assetKind];
 const assetNameOf = e => e.assetName || e.item || e.vendor || '備品';
 const lumpPart = (biz, k) => k < 2 ? Math.floor(biz / 3) : biz - 2 * Math.floor(biz / 3);   // 3年で割り、端数は3年目
@@ -3748,7 +3773,12 @@ function allEntries() {
     if (e.assetKind === 'small') out.push({ date: `${uy}-12-31`, ref, eid: e.id, dep: true, dr: '減価償却費', cr: acc, amt, paid: amt, memo: `${name} 少額減価償却資産の一括償却（措法28条の2、${fmtDate(u)}から使用）`, pay: '' });
     if (e.assetKind === 'lump') for (let k = 0; k < 3; k++) out.push({ date: `${uy + k}-12-31`, ref, eid: e.id, dep: true, dr: '減価償却費', cr: acc, amt: lumpPart(amt, k), paid: lumpPart(amt, k), memo: `${name} 一括償却資産の償却 ${k + 1}/3年目`, pay: '' });
   }
-  for (const x of salesOf()) out.push({ date: x.date, ref: saleNo(x), sid: x.id, dr: '事業主貸', cr: '売上高', amt: x.amount, paid: x.amount, memo: [x.client, x.memo].filter(Boolean).join(' ') || '売上', pay: '' });
+  for (const x of salesOf()) {
+    const memo = [x.client, x.memo].filter(Boolean).join(' ') || '売上', ref = saleNo(x), w = saleWork(x), pd = salePaid(x);
+    if (!w) { if (pd) out.push({ date: pd, ref, sid: x.id, dr: '事業主貸', cr: '売上高', amt: x.amount, paid: x.amount, memo, pay: '' }); continue; }
+    out.push({ date: monthEnd(w), ref, sid: x.id, dr: '売掛金', cr: '売上高', amt: x.amount, paid: x.amount, memo: `${memo}（${+w.slice(0, 4)}年${+w.slice(5)}月稼働）`, pay: '' });
+    if (pd) out.push({ date: pd, ref, sid: x.id, dr: '事業主貸', cr: '売掛金', amt: x.amount, paid: x.amount, memo: `${memo} 入金（個人の口座）`, pay: '' });
+  }
   return out;
 }
 function journalOf(y) {
@@ -3757,10 +3787,12 @@ function journalOf(y) {
 // 年のはじめに残っている資産（備品・一括償却資産）
 function assetOpen(y, acc) {
   let t = 0;
-  for (const j of allEntries()) if (j.date < y + '-01-01') { if (j.dr === acc || (!acc && ASSET_ACC_SET.has(j.dr))) t += j.amt; if (j.cr === acc || (!acc && ASSET_ACC_SET.has(j.cr))) t -= j.amt; }
+  for (const j of allEntries()) if (j.date < y + '-01-01') { if (j.dr === acc || (!acc && CARRY_SET.has(j.dr))) t += j.amt; if (j.cr === acc || (!acc && CARRY_SET.has(j.cr))) t -= j.amt; }
   return t;
 }
 const ASSET_ACC_SET = new Set(Object.values(ASSET_ACC));
+// 年をまたいで残る資産（BSの資産の部）。売掛金は年末に未入金の売上
+const CARRY_SET = new Set(['売掛金', ...ASSET_ACC_SET]);
 // 減価償却の明細（決算書3ページ「減価償却費の計算」）と、年末に持っている資産
 function depRows(y) {
   const rows = [];
@@ -3780,11 +3812,11 @@ function ledgerOf(y) {
   const add = (name, j, side, other) => (acc[name] ||= { name, rows: [] }).rows.push({ ...j, side, other });
   for (const j of js) { add(j.dr, j, 'dr', j.cr); add(j.cr, j, 'cr', j.dr); }
   if (op) acc['元入金'] ||= { name: '元入金', rows: [] };
-  for (const n of ASSET_ACC_SET) if (assetOpen(y, n)) acc[n] ||= { name: n, rows: [] };
-  const order = ['事業主貸', '工具器具備品', '一括償却資産', '事業主借', '元入金', '売上高', ...yearSum(y).rows.map(r => r.cat)];
+  for (const n of CARRY_SET) if (assetOpen(y, n)) acc[n] ||= { name: n, rows: [] };
+  const order = ['売掛金', '事業主貸', '工具器具備品', '一括償却資産', '事業主借', '元入金', '売上高', ...yearSum(y).rows.map(r => r.cat)];
   const list = Object.values(acc).sort((a, b) => ((order.indexOf(a.name) + 1) || 999) - ((order.indexOf(b.name) + 1) || 999) || a.name.localeCompare(b.name));
   for (const a of list) {
-    const sign = CR_SIDE.has(a.name) ? -1 : 1; a.open = a.name === '元入金' ? op : ASSET_ACC_SET.has(a.name) ? assetOpen(y, a.name) : 0; let bal = a.open;
+    const sign = CR_SIDE.has(a.name) ? -1 : 1; a.open = a.name === '元入金' ? op : CARRY_SET.has(a.name) ? assetOpen(y, a.name) : 0; let bal = a.open;
     for (const r of a.rows) { bal += (r.side === 'dr' ? 1 : -1) * sign * r.amt; r.bal = bal; }
     a.dr = a.rows.filter(r => r.side === 'dr').reduce((t, r) => t + r.amt, 0); a.cr = a.rows.filter(r => r.side === 'cr').reduce((t, r) => t + r.amt, 0); a.close = bal;
   }
@@ -3800,7 +3832,7 @@ function journalHtml(y, link) {
 function ledgerHtml(y, only, link) {
   const r = link ? refLink : j => esc(j.ref);
   return ledgerOf(y).filter(a => !only || a.name === only).map(a => `<div class="ledger"><h3>${esc(a.name)}</h3><table><thead><tr><th>日付</th><th>No.</th><th>伝票番号</th><th>相手科目</th><th>摘要</th><th class="num">借方</th><th class="num">貸方</th><th class="num">残高</th></tr></thead><tbody>
-    <tr><td>1/1</td><td></td><td></td><td></td><td>前期繰越</td><td></td><td></td><td class="num">${yen(a.open)}</td></tr>
+    <tr><td>${fmtDate(openDay(y))}</td><td></td><td></td><td></td><td>${openDay(y).endsWith('-01-01') ? '前期繰越' : '開業時'}</td><td></td><td></td><td class="num">${yen(a.open)}</td></tr>
     ${a.rows.map(x => `<tr><td>${fmtDate(x.date)}</td><td class="num">${x.no}</td><td>${r(x)}</td><td>${esc(x.other)}</td><td class="memo">${esc(x.memo)}</td><td class="num">${x.side === 'dr' ? yen(x.amt) : ''}</td><td class="num">${x.side === 'cr' ? yen(x.amt) : ''}</td><td class="num">${yen(x.bal)}</td></tr>`).join('')}
     <tr><td>12/31</td><td></td><td></td><td></td><td><b>合計・期末残高</b></td><td class="num"><b>${yen(a.dr)}</b></td><td class="num"><b>${yen(a.cr)}</b></td><td class="num"><b>${yen(a.close)}</b></td></tr></tbody></table></div>`).join('') || '<p class="empty">この年の仕訳はまだありません。</p>';
 }
@@ -3843,10 +3875,14 @@ $('bCsv').onclick = () => {
     : [row(['仕訳No', '日付', '伝票番号', '借方科目', '借方金額', '貸方科目', '貸方金額', '摘要', '支払方法']), ...journalOf(y).map(j => row([j.no, j.date, j.ref, j.dr, j.amt, j.cr, j.amt, j.memo, j.pay]))];
   download(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }), `${g ? '総勘定元帳' : '仕訳帳'}_${y}.csv`);
 };
+$('yPrint').onclick = () => {
+  const y = $('yYear').value;
+  printHtml(`<h1>青色申告決算書の数字　${y}年分</h1><h2>損益計算書</h2>${$('yPl').innerHTML}<h2>経費の内訳</h2>${$('yBody').innerHTML}<h2>月別の売上</h2>${$('yMonths').innerHTML}<h2>貸借対照表</h2>${$('yBs').innerHTML}<h2>減価償却</h2>${$('yDep').innerHTML}${bookFoot()}`, `決算書の数字_${y}`);
+};
 $('yCsv').onclick = () => {
   const y = $('yYear').value, s = yearSum(y);
   const sales = salesOf(y).reduce((t, x) => t + x.amount, 0);
-  const lines = [['決算書の欄', '勘定科目', '件数', '支払額', '事業分'].join(','), ['①', '売上（収入）金額', salesOf(y).length, sales, sales].map(csvCell).join(','), ...s.rows.map(r => [r.no, r.cat, r.n, r.paid, r.biz].map(csvCell).join(',')), ['', '経費の合計', '', '', s.total].map(csvCell).join(','), ['', '青色申告特別控除前の所得', '', '', sales - s.total].map(csvCell).join(',')];
+  const lines = [['決算書の欄', '勘定科目', '件数', '支払額', '事業分'].join(','), ['①', '売上（収入）金額', salesOf(y).length, sales, sales].map(csvCell).join(','), ...s.rows.map(r => [r.no, r.cat, r.n, r.paid, r.biz].map(csvCell).join(',')), ['', '経費の合計', '', '', s.total].map(csvCell).join(','), ['', '青色申告特別控除前の所得', '', '', sales - s.total].map(csvCell).join(','), ['㊹', '青色申告特別控除額（65万円）', '', '', Math.min(650000, Math.max(0, sales - s.total))].map(csvCell).join(','), ['㊺', '所得金額', '', '', sales - s.total - Math.min(650000, Math.max(0, sales - s.total))].map(csvCell).join(',')];
   download(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }), `年の集計_${y}.csv`);
 };
 function renderClose() {
