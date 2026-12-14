@@ -216,9 +216,9 @@ test('売上：入金を入れると損益・貸借対照表・消費税のめ�
   const p = await open(b, { expenses: { a: { date: '2026-09-04', amount: 11000, category: '会議費', status: 'done', payMethod: '現金' } } });
   await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
   await p.selectOption('#yYear', '2026'); await p.dispatchEvent('#yYear', 'input');
-  await p.fill('#sDate', '2026-09-30'); await p.fill('#sClient', 'A社'); await p.fill('#sAmount', '550000'); await p.click('#sAdd'); await p.waitForTimeout(400);
+  await p.fill('#sWork', '2026-09'); await p.fill('#sDate', '2026-09-30'); await p.fill('#sClient', 'A社'); await p.fill('#sAmount', '550000'); await p.click('#sAdd'); await p.waitForTimeout(400);
   const pl = await p.$$eval('#yPl tr', l => l.map(r => r.cells[1].textContent));
-  eq(pl, ['550,000円', '11,000円', '539,000円'], '損益');
+  eq(pl, ['550,000円', '550,000円', '11,000円', '539,000円', '539,000円', '539,000円', '0円'], '損益（65万円控除は所得まで）');
   ok((await p.textContent('#yMonths')).includes('550,000円'), '月別');
   const bs = await p.$$eval('#yBs tr', l => l.slice(-1)[0].textContent);
   ok(bs.split('550,000円').length === 3, '貸借が合う: ' + bs);
@@ -721,7 +721,7 @@ test('売上：直す・消すと前後の値が履歴に残り、番号は変�
   const p = await open(b, { settings: { sales: [{ id: 'abcd1234', date: '2026-09-30', client: 'A社', amount: 550000 }] } });
   await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
   await p.selectOption('#yYear', '2026'); await p.dispatchEvent('#yYear', 'input'); await p.waitForTimeout(100);
-  await p.click('#sList .s-edit'); await p.fill('#sDate', '2026-10-01'); await p.fill('#sAmount', '560000'); await p.click('#sAdd'); await p.waitForTimeout(400);
+  await p.click('#sList .s-edit'); await p.fill('#sWork', '2026-09'); await p.fill('#sDate', '2026-10-01'); await p.fill('#sAmount', '560000'); await p.click('#sAdd'); await p.waitForTimeout(400);
   let raw = await p.evaluate(() => JSON.parse(localStorage.getItem('keihi-trial')));
   eq([raw.settings.sales[0].date, raw.settings.sales[0].amount, raw.settings.sales[0].no], ['2026-10-01', 560000, 'U260930-ABCD'], '直した売上');
   let h = raw.history.filter(x => x.expenseId === 'sales');
@@ -739,6 +739,37 @@ test('売上：直す・消すと前後の値が履歴に残り、番号は変�
 });
 
 
+test('売上は稼働月：12月稼働で未入金なら売掛金で年を越し、翌年の入金で消える。期首は開業日、65万円控除', async b => {
+  const p = await open(b, { expenses: { a: { date: '2026-05-10', amount: 50000, category: '通信費', status: 'done', payMethod: '個人カード' } },
+    settings: { startDate: '2026-04-01', opening: { 2026: 0 }, sales: [
+      { id: 'w11aaaaa', work: '2026-11', date: '2026-12-25', client: 'A社', amount: 800000 },
+      { id: 'w12bbbbb', work: '2026-12', date: '', client: 'A社', amount: 900000 }] } });
+  await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
+  await p.selectOption('#yYear', '2026'); await p.dispatchEvent('#yYear', 'input'); await p.waitForTimeout(100);
+  const js = await p.evaluate(() => __t.journalOf('2026').filter(j => j.sid).map(j => [j.date, j.dr, j.cr, j.amt]));
+  eq(js, [['2026-11-30', '売掛金', '売上高', 800000], ['2026-12-25', '事業主貸', '売掛金', 800000], ['2026-12-31', '売掛金', '売上高', 900000]], '売上の仕訳');
+  const pl = await p.$$eval('#yPl tr', l => l.map(r => r.cells[1].textContent));
+  eq(pl, ['1,700,000円', '1,700,000円', '50,000円', '1,650,000円', '1,650,000円', '650,000円', '1,000,000円'], '損益計算書');
+  const bs = await p.$$eval('#yBs tr', l => l.map(r => [...r.cells].map(c => c.textContent)));
+  ok(bs[0][1].includes('2026/4/1'), '期首は開業日: ' + bs[0][1]);
+  eq(bs.find(r => r[0] === '売掛金'), ['売掛金', '0円', '900,000円', '事業主借', '', '50,000円'], '売掛金が残る');
+  const tot = bs.slice(-1)[0]; eq([tot[2], tot[5]], ['1,700,000円', '1,700,000円'], '貸借が合う');
+  ok((await p.textContent('#yWarn')).includes('年末に売掛金として残る売上：1件'), '売掛金の知らせ');
+  ok((await p.textContent('#yWarn')).includes('売上が入っていない月：4月・5月・6月・7月・8月・9月・10月'), '売上のない月');
+  ok((await p.textContent('#yMonths')).includes('900,000円'), '月別は稼働月');
+  const lg = await p.evaluate(() => __t.ledgerOf('2027').map(a => [a.name, a.open, a.close]));
+  eq(lg, [['売掛金', 900000, 900000], ['元入金', 900000, 900000]], '翌年は売掛金と元入金で始まる');
+  // 入金日を入れる（翌年1月）
+  await p.click('#sList tr[data-id="w12bbbbb"] .s-edit'); await p.fill('#sDate', '2027-01-20'); await p.click('#sAdd'); await p.waitForTimeout(400);
+  const j27 = await p.evaluate(() => __t.journalOf('2027').map(j => [j.date, j.dr, j.cr, j.amt]));
+  eq(j27, [['2027-01-20', '事業主貸', '売掛金', 900000]], '翌年の入金');
+  eq(await p.evaluate(() => __t.journalOf('2026').filter(j => j.sid).length), 3, '2026年の仕訳は変わらない');
+  // 稼働月なしでは追加できない
+  await p.fill('#sWork', ''); await p.fill('#sAmount', '1000'); await p.click('#sAdd'); await p.waitForTimeout(300);
+  eq((await p.evaluate(() => JSON.parse(localStorage.getItem('keihi-trial')))).settings.sales.length, 2, '稼働月なしは入らない');
+  return p;
+});
+
 test('減価償却：少額減価償却資産は使い始めた年に⑱へ。年をまたぐと備品で残り、翌年の元入金になる', async b => {
   const pc = { date: '2026-11-09', amount: 385110, category: '減価償却費', assetKind: 'small', assetName: 'ノートPC FMV', status: 'done', payMethod: '個人カード' };
   const p = await open(b, { expenses: { pc: { ...pc, useDate: '2026-12-01' }, lp: { date: '2026-06-01', amount: 150000, category: '減価償却費', assetKind: 'lump', useDate: '2026-06-01', assetName: 'デスク', status: 'done', payMethod: '現金' } },
@@ -751,7 +782,7 @@ test('減価償却：少額減価償却資産は使い始めた年に⑱へ。�
   const rows = await p.$$eval('#yBody tr', l => l.slice(1).map(r => [...r.cells].map(c => c.textContent)));
   eq(rows.map(r => [r[0], r[1], r[4]]), [['⑱', '減価償却費', '435,110円'], ['', '経費の合計', '435,110円']], '⑱減価償却費');
   const bs = await p.$$eval('#yBs tr', l => l.map(r => r.textContent));
-  ok(bs.some(t => t.includes('一括償却資産100,000円')), '一括償却資産の残り: ' + bs.join('|'));
+  ok(bs.some(t => t.includes('一括償却資産0円100,000円')), '一括償却資産の残り: ' + bs.join('|'));
   const tot = bs.slice(-1)[0].split('合計').map(x => x.replace(/[^0-9]/g, '')).filter(Boolean); eq(tot[0], tot[1], '貸借が合う');
   const dep = await p.$$eval('#yDep tr', l => l.map(r => r.textContent));
   ok(dep.some(t => t.includes('ノートPC FMV') && t.includes('措法28条の2')), '減価償却の明細');
@@ -762,7 +793,7 @@ test('減価償却：少額減価償却資産は使い始めた年に⑱へ。�
   await p.selectOption('#yYear', '2026'); await p.dispatchEvent('#yYear', 'input'); await p.waitForTimeout(100);
   eq(await p.evaluate(() => __t.journalOf('2026').filter(j => j.dr === '減価償却費').length), 0, '2026年は償却なし');
   const bs2 = await p.$$eval('#yBs tr', l => l.map(r => r.textContent));
-  ok(bs2.some(t => t.includes('工具器具備品385,110円')), '備品で残る: ' + bs2.join('|'));
+  ok(bs2.some(t => t.includes('工具器具備品0円385,110円')), '備品で残る: ' + bs2.join('|'));
   const lg = await p.evaluate(() => __t.ledgerOf('2027').map(a => [a.name, a.open, a.close]));
   eq(lg, [['工具器具備品', 385110, 0], ['元入金', 385110, 385110], ['減価償却費', 0, 385110]], '2027年の元帳');
   return p;
