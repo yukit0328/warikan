@@ -163,6 +163,9 @@ button.about{font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .msg.own .about{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35)}
 .msg-t{white-space:pre-wrap;word-break:break-word;font-size:15px}
 .about + .msg-t{margin-top:4px}
+.date-btns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.date-btns button{font-size:14px;padding:8px 12px}
+.date-done{font-size:12px;color:var(--muted);margin-top:6px}
 .msg.unread .bubble{background:var(--warn-bg);border-color:#f0d9a6}
 .msg.tome .bubble{border:2px solid #e08a00}
 .msg.dim{opacity:.6}
@@ -1358,6 +1361,35 @@ function renderBoardFocus() {
   box.classList.remove('hidden');
   $('focusOff').onclick = () => { boardFocusId = ''; renderBoard(); };
 }
+// おてつだいAIの「日付を直しますか」の質問（by=auto）。dateAsk にレシートの日付が入る。
+// 前の版の質問（dateAsk なし）は本文の「レシートの日付は YYYY/M/D でした」から読む
+function dateAskOf(m) {
+  if (m.by !== AUTO_ID || !m.expenseId) return '';
+  if (typeof m.dateAsk === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.dateAsk)) return m.dateAsk;
+  const r = /レシートの日付は (\d{4})\/(\d{1,2})\/(\d{1,2}) でした/.exec(m.text || '');
+  return r ? `${r[1]}-${r[2].padStart(2, '0')}-${r[3].padStart(2, '0')}` : '';
+}
+function dateBtns(m, list) {
+  const rdate = dateAskOf(m);
+  if (!rdate) return '';
+  const e = expenses.find(x => x.id === m.expenseId);
+  if (!e) return '';
+  const a = dateAnsOf(m, list);
+  if (a) return `<div class="date-done">${esc(nameOf(a.by))} さんが「${a.dateAns === 'fix' ? '日付を直す' : 'このままでいい'}」を選びました</div>`;
+  if (e.date === rdate) return '';
+  const at = `data-eid="${esc(e.id)}" data-rdate="${esc(rdate)}"`;
+  return `<div class="date-btns"><button type="button" class="small" data-dans="fix" ${at}>日付を直す（${esc(fmtDate(rdate))}）</button><button type="button" class="small sub" data-dans="keep" ${at}>このままでいい</button></div>`;
+}
+// その質問のあとに押されたボタン（dateAns が fix / keep の書き込み）。誰が押してもよい
+const dateAnsOf = (m, list) => list.find(x => x.expenseId === m.expenseId && (x.dateAns === 'fix' || x.dateAns === 'keep') && tsNum(x.createdAt) >= tsNum(m.createdAt));
+async function answerDate(eid, rdate, ans) {
+  const me = lsGet(meKey());
+  if (!members.some(m => m.id === me)) { alert('先に、上の「変更」から自分の名前を選んでください。'); return; }
+  const e = expenses.find(x => x.id === eid);
+  const rd = fmtDate(rdate), cur = e ? fmtDate(e.date) : '';
+  const text = ans === 'fix' ? `日付をレシートの日付（${rd}）に直してください` : `日付はこのまま${cur ? `（${cur}）` : ''}でいいです`;
+  if (await run(store.addMessage({ text, by: me, expenseId: eid, dateAns: ans }), ans === 'fix' ? 'おてつだいAIが日付を直します' : 'このままにします')) renderBoard();
+}
 function renderBoard() {
   if (boardErr) { $('boardBody').innerHTML = '<p class="empty">相談ボードは、データベースのルールを新しくすると使えます。</p>'; $('boardForm').classList.add('hidden'); return; }
   if (!messages) return;
@@ -1378,12 +1410,17 @@ function renderBoard() {
     const fc = boardFocusId ? (m.expenseId === boardFocusId ? ' focus' : ' dim') : '';
     return `<div class="msg${fc}${mine ? ' own' : ''}${isNew ? ' unread' : ''}${pending ? ' pending' : ''}${!mine && mentionsMe(m) ? ' tome' : ''}">
       <div class="msg-h">${mine ? '' : `<b>${esc(nameOf(m.by))}</b>`}${isNew ? '<span class="newmark">NEW</span>' : ''}<span>${esc(fmtTime(m.createdAt).trim())}</span>${mine ? `<button type="button" class="linkbtn" data-delm="${esc(m.id)}" style="font-size:12px">削除</button>` : ''}</div>
-      <div class="bubble">${about}<div class="msg-t">${withMentions(m.text)}</div></div></div>`;
+      <div class="bubble">${about}<div class="msg-t">${withMentions(m.text)}</div>${dateBtns(m, list)}</div></div>`;
   }).join('');
   $('boardBody').querySelectorAll('[data-jump]').forEach(b => b.onclick = () => {
     const el = $('exp-' + b.dataset.jump); if (!el) return;
     el.scrollIntoView({ block: 'center' });
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  });
+  $('boardBody').querySelectorAll('[data-dans]').forEach(b => b.onclick = async () => {
+    b.closest('.date-btns').querySelectorAll('button').forEach(x => x.disabled = true);
+    await answerDate(b.dataset.eid, b.dataset.rdate, b.dataset.dans);
+    b.closest('.date-btns')?.querySelectorAll('button').forEach(x => x.disabled = false);
   });
   $('boardBody').querySelectorAll('[data-delm]').forEach(b => b.onclick = async () => { if (confirm('このメッセージを削除しますか？')) await run(store.deleteMessage(b.dataset.delm), '削除しました'); });
   if (atBottom) bb.scrollTop = bb.scrollHeight;   // 新しいメッセージ（いちばん下）を見せる
