@@ -770,6 +770,42 @@ test('売上は稼働月：12月稼働で未入金なら売掛金で年を越し
   return p;
 });
 
+test('売上：経費の月締めでは止めず、年の締めで止める。振込手数料は支払手数料。開業前の備品を知らせる', async b => {
+  const p = await open(b, { expenses: {
+      pc: { date: '2026-03-20', amount: 150000, category: '減価償却費', assetKind: 'lump', useDate: '2026-04-01', assetName: 'デスク', status: 'done', payMethod: '現金' } },
+    settings: { startDate: '2026-04-01', opening: { 2026: 0 }, closed: { '2026-10': { at: 1 }, '2026-11': { at: 1 } } } });
+  await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
+  await p.selectOption('#yYear', '2026'); await p.dispatchEvent('#yYear', 'input'); await p.waitForTimeout(100);
+  ok((await p.textContent('#yWarn')).includes('開業日（2026/4/1）より前に買った備品が 1件'), '開業前の備品');
+  // 10月は経費を締めてあるが、売上は入る。手数料 660円 を引かれて入金
+  await p.fill('#sWork', '2026-10'); await p.fill('#sDate', '2026-11-30'); await p.fill('#sClient', 'A社'); await p.fill('#sAmount', '550000'); await p.fill('#sPaidAmt', '549340');
+  await p.click('#sAdd'); await p.waitForTimeout(400);
+  let raw = await p.evaluate(() => JSON.parse(localStorage.getItem('keihi-trial')));
+  eq([raw.settings.sales.length, raw.settings.sales[0].paidAmt], [1, 549340], '締めた月でも売上は入る');
+  const js = await p.evaluate(() => __t.journalOf('2026').filter(j => j.sid).map(j => [j.dr, j.cr, j.amt]));
+  eq(js, [['売掛金', '売上高', 550000], ['事業主貸', '売掛金', 549340], ['支払手数料', '売掛金', 660]], '手数料の仕訳');
+  const rows = await p.$$eval('#yBody tr', l => l.slice(1).map(r => [r.cells[1].textContent, r.cells[4].textContent]));
+  ok(rows.some(r => r[0] === '支払手数料' && r[1] === '660円'), '経費の内訳に支払手数料: ' + JSON.stringify(rows));
+  const lg = await p.evaluate(() => __t.ledgerOf('2026').find(a => a.name === '売掛金').close); eq(lg, 0, '売掛金は消える');
+  // 年を確定すると、売上・元入金は直せない。入金日のない売上の入金日は入れられる
+  await p.fill('#sWork', '2026-12'); await p.fill('#sDate', ''); await p.fill('#sPaidAmt', ''); await p.fill('#sAmount', '600000'); await p.click('#sAdd'); await p.waitForTimeout(400);
+  await p.click('#yFix'); await p.waitForTimeout(400);
+  ok((await p.textContent('#yClose')).includes('確定済み'), '確定');
+  await p.fill('#sWork', '2026-12'); await p.fill('#sAmount', '1000'); await p.click('#sAdd'); await p.waitForTimeout(300);
+  raw = await p.evaluate(() => JSON.parse(localStorage.getItem('keihi-trial')));
+  eq(raw.settings.sales.length, 2, '確定した年には足せない');
+  eq(await p.$$eval('#sList .s-del', l => l.length), 0, '消すボタンなし');
+  await p.click('#sList tr:last-child .s-edit'); await p.fill('#sDate', '2027-01-20'); await p.click('#sAdd'); await p.waitForTimeout(400);
+  raw = await p.evaluate(() => JSON.parse(localStorage.getItem('keihi-trial')));
+  eq(raw.settings.sales.find(x => x.work === '2026-12').date, '2027-01-20', '翌年の入金日は入れられる');
+  await p.fill('#sOpen', '5'); await p.click('#sOpenSave'); await p.waitForTimeout(300);
+  raw = await p.evaluate(() => JSON.parse(localStorage.getItem('keihi-trial')));
+  eq(raw.settings.opening['2026'], 0, '元入金は直せない');
+  await p.click('#yReopen'); await p.waitForTimeout(400);
+  ok((await p.textContent('#yClose')).includes('決算を確定する'), '確定を外せる');
+  return p;
+});
+
 test('減価償却：少額減価償却資産は使い始めた年に⑱へ。年をまたぐと備品で残り、翌年の元入金になる', async b => {
   const pc = { date: '2026-11-09', amount: 385110, category: '減価償却費', assetKind: 'small', assetName: 'ノートPC FMV', status: 'done', payMethod: '個人カード' };
   const p = await open(b, { expenses: { pc: { ...pc, useDate: '2026-12-01' }, lp: { date: '2026-06-01', amount: 150000, category: '減価償却費', assetKind: 'lump', useDate: '2026-06-01', assetName: 'デスク', status: 'done', payMethod: '現金' } },
