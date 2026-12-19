@@ -97,6 +97,10 @@ button:disabled{opacity:.5;cursor:default}
 .dial-btn.two{display:flex;flex-direction:column;align-items:flex-end;text-align:right;border-radius:18px}
 .dial-btn .dial-sub{display:block;font-size:12px;font-weight:400;color:var(--muted,#5b6875);margin-top:2px}
 .camfab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom));z-index:31;border-radius:999px;width:64px;height:64px;padding:0;box-shadow:0 6px 18px rgba(23,33,43,.3)}
+.camgo{position:fixed;inset:0;z-index:29;background:#f6f8fa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px}
+.camgo #camGoBtn{width:min(78vw,320px);aspect-ratio:1;border-radius:32px;font-size:22px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;box-shadow:0 8px 24px rgba(23,33,43,.25)}
+.camgo #camGoBtn svg{width:96px;height:96px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.camgo .linkbtn{font-size:15px}
 .camfab svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .fold{margin:0 0 10px}
 .fold>summary{list-style:none;cursor:pointer;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-weight:700;color:var(--accent)}
@@ -586,6 +590,22 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <input type="file" id="pickCamera" accept="image/*" capture="environment" class="visually-hidden">
 <input type="file" id="pickCsv" accept=".csv,text/csv,text/plain" class="visually-hidden">
 <input type="file" id="pickPdf" accept="application/pdf,image/*" class="visually-hidden">
+<!-- ホーム画面の「レシート撮影」（keihi.html#cam）から開いたとき：読み込みを待たずに押せる大きな撮影ボタン -->
+<div class="camgo hidden" id="camGo">
+  <button id="camGoBtn"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>レシートを撮る</button>
+  <button class="linkbtn" id="camGoSkip">撮らずにアプリを開く</button>
+</div>
+<script>
+// 下の大きなプログラムやログインを待たずに、ここだけ先に動かす（カメラは押したその場で開く）
+(() => {
+  if (!/(^|[#&])cam\b/.test(location.hash)) return;
+  document.title = 'レシート撮影';
+  const g = document.getElementById('camGo');
+  g.classList.remove('hidden');
+  document.getElementById('camGoBtn').onclick = () => document.getElementById('pickCamera').click();
+  document.getElementById('camGoSkip').onclick = () => g.classList.add('hidden');
+})();
+</script>
 
 <!-- 経費の編集 -->
 <div class="overlay hidden" id="editSheet"><button class="camfab hidden" id="addCamera" aria-label="レシートを撮る"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><div class="sheet">
@@ -682,7 +702,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-14a';
+const VERSION = '2026-12-19a';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -1013,7 +1033,9 @@ function aiMarks(fl) {
     lb.insertAdjacentHTML('beforeend', '<span class="aimark">AIの案</span>');
   }
 }
-let aiPending = [], aiBusy = false, loaded = false; const aiDone = new Set();
+let aiPending = [], aiBusy = false, loaded = false;
+let readyOk; const ready = new Promise(ok => readyOk = ok);   // 最初のデータを読み終えたら（#cam で先に撮った写真はこれを待って入れる）
+const CAM = /(^|[#&])cam\b/.test(location.hash); const aiDone = new Set();
 async function applyAiResults(list) {
   if (list) aiPending = list;
   if (!loaded || aiBusy) return;
@@ -2013,6 +2035,7 @@ $('addPdf').onclick = () => { pickMode = 'pdf'; $('pickPdf').click(); };
 for (const id of ['pickCamera', 'pickPhotos', 'pickPdf']) $(id).onchange = async ev => {
   const files = [...ev.target.files]; ev.target.value = '';
   if (!files.length) return;
+  $('camGo').classList.add('hidden');
   const past = !!newExp && $('ePast').checked;
   const priv = newExp && $('ePriv').checked ? { hh: $('eHh').value } : null;   // 私用にしてから撮ったら、読み取り後も私用（下書き）
   leaveNew();
@@ -2045,7 +2068,7 @@ async function sendShot() {
 }
 $('shotSend').onclick = () => sendShot();
 $('shotNext').onclick = () => { shotCarry = { kind: shotKindNow(), note: $('shotNote').value.trim() }; pickMode = 'photo'; $('pickCamera').click(); sendShot(); };   // カメラは押したその場で開く
-$('shotCancel').onclick = () => { if (shot && !confirm('この写真は送らずに消しますか？')) return; closeShot(); };
+$('shotCancel').onclick = () => { if (shot && !confirm('この写真は送らずに消しますか？')) return; closeShot(); if (CAM && !loaded) $('camGo').classList.remove('hidden'); };
 // 写真を選んだらすぐ閉じる。写真はまずこのスマホのブラウザ内（IndexedDB）に置き、経費を一覧に出す。
 // ドライブへの保存は裏で進め、送り終わったら一時置き場から消す。途中で閉じても、次に開いたときに続きを送る。
 const upDb = () => new Promise((ok, ng) => { const r = indexedDB.open('keihi-upload', 1); r.onupgradeneeded = () => r.result.createObjectStore('jobs', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => ng(r.error); });
@@ -2125,6 +2148,7 @@ addEventListener('online', () => upFlush());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded) upFlush(); });   // ほかのアプリから戻ったら続きを送る
 addEventListener('beforeunload', e => { if (upRunning) { e.preventDefault(); e.returnValue = ''; } });
 async function addFromFiles(files, past, priv = null, sh = null) {
+  if (!loaded) { toast('読み込み中です。一覧に入るまで、このまま開いておいてください'); await ready; }   // #cam で読み込み前に撮ったとき
   let ok = 0; const jobs = [];
   for (const f of files) { try { jobs.push(await keepOne(f, past, priv, sh)); } catch (e) { console.error(e); } }   // 先に全部このスマホに置く
   for (const j of jobs) { try { await store.setExpense(j.expenseId, clean(j.e)); await store.addHistory({ expenseId: j.expenseId, action: 'add', by: j.by, before: {}, after: snap(j.e) }); ok++; } catch (e) { console.error(e); } }
@@ -4319,7 +4343,7 @@ function start() {
     expenses = st.expenses; evidence = st.evidence; recurring = st.recurring; allStatements = st.statements || []; statements = allStatements.filter(x => !x.removed); learn = st.learn || {}; consult = st.consult || [];
     settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
     render();
-    loaded = true; needRcSoon(); applyAiResults(); applyConsultAnswers(); applyMailInbox(); applySortAnswers(); runLinks();
+    loaded = true; readyOk(); needRcSoon(); applyAiResults(); applyConsultAnswers(); applyMailInbox(); applySortAnswers(); runLinks();
     if (tab === 'export') renderClose();
     if (first) { first = false; restoreView(); runRecurring(); upFlush(); checkPatrol(); setInterval(checkPatrol, 10 * 60e3); store.sweepQueues?.().catch(err => console.warn('sweep', err?.code || err)); }
   });
