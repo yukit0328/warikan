@@ -917,6 +917,32 @@ test('電子取引：承認済みの事業のPDF・メール請求書だけを�
   return p;
 });
 
+
+test('ホーム画面の #cam：大きな撮影ボタンから撮って送ると一覧に入る', async b => {
+  const ctx = await b.newContext({ viewport: { width: 400, height: 860 } });
+  const p = await ctx.newPage(); p.errs = [];
+  p.on('pageerror', e => p.errs.push(e.message)); p.on('dialog', d => d.accept());
+  await ctx.route('https://example.test/**', r => r.fulfill({ contentType: 'text/html', body: PAGE }));
+  await ctx.route(/cdnjs|gstatic|googleapis/, r => r.abort());
+  await p.goto('https://example.test/keihi.html#trial&cam'); await p.waitForTimeout(500);
+  ok(await p.isVisible('#camGoBtn'), '大きな撮影ボタンが出る');
+  eq(await p.title(), 'レシート撮影', 'ホーム画面に置くときの名前');
+  // ボタンを押すとカメラ（capture付きの入力）が開く
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#camGoBtn')]);
+  eq(await fc.element().getAttribute('id'), 'pickCamera', 'カメラの入力');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await fc.setFiles({ name: 'r.png', mimeType: 'image/png', buffer: png }); await p.waitForTimeout(300);
+  ok(!(await p.isVisible('#camGo')), '撮ったら大きなボタンは消える');
+  ok(await p.isVisible('#shotSheet'), '送る前の確認が出る');
+  ok(await p.isVisible('#shotNext'), '「送って次を撮る」も出る');
+  await p.click('#shotSend'); await p.waitForTimeout(800);
+  eq(await p.evaluate(() => __t.ex().length), 1, '一覧に1件入る');
+  // 撮らずに開くこともできる
+  await p.reload(); await p.waitForTimeout(500);
+  await p.click('#camGoSkip'); ok(!(await p.isVisible('#camGo')), '撮らずにアプリを開く');
+  return p;
+});
+
 (async () => {
   const b = await chromium.launch(); let bad = 0;
   for (const t of tests) {
