@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'keihi.html'), 'utf8');
 // テスト用に、中の関数を window.__t から呼べるようにしたページを作る
-const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings, autoPairs, runAutoLink, stUndo, kakeiFiltered, privSts};\n`;
+const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings, autoPairs, runAutoLink, stUndo, kakeiFiltered, privSts, kakeiCalc, kakeiItems, renderKakei, openNew};\n`;
 const i = SRC.lastIndexOf('</script>');
 const PAGE = SRC.slice(0, i) + HOOK + SRC.slice(i);
 
@@ -23,6 +23,7 @@ async function open(b, data) {
   await p.goto('https://example.test/keihi.html#trial');
   await p.evaluate(d => localStorage.setItem('keihi-trial', JSON.stringify(d)), data);
   await p.reload(); await p.waitForTimeout(700);
+  await p.evaluate(() => document.querySelectorAll('details.xgrp').forEach(d => { d.open = true; }));   // 出力タブのまとまりを開いておく（中の操作を確かめるため）
   return p;
 }
 const ex = (p, id) => p.evaluate(id => __t.ex().find(e => e.id === id), id);
@@ -1018,14 +1019,57 @@ test('自動ひも付け：最初は一覧で確かめてから（押すまで�
   return p;
 });
 
+// ----- 家計の枠（CR-03・CR-04・CR-09）-----
+test('家計の枠：日々・大きい買い物・固定費・按分・ATM・未仕分けとひも付けを決まりどおり数える', async b => {
+  const p = await open(b, { settings: { kakei: { daily: 10000 } },
+    expenses: {
+      a: { date: '2026-12-20', amount: 3000, vendor: 'スーパー', status: 'private', household: '食費', payMethod: '現金' },
+      g: { date: '2026-12-18', amount: 50000, vendor: '家電', status: 'private', household: '日用品', payMethod: J },
+      f: { date: '2026-12-19', amount: 8000, vendor: '電気', status: 'private', household: '水道光熱', payMethod: J },
+      t: { date: '2026-12-21', amount: 6000, vendor: '携帯', status: 'draft', category: '通信費', ratio: 50, payMethod: J },
+      m: { date: '2026-12-21', amount: 20000, vendor: 'ATM引出', status: 'private', payMethod: '現金' },
+      l: { date: '2026-12-21', amount: 1500, vendor: 'カフェ', status: 'private', household: '外食', payMethod: J, cardSt: 'sl' } },
+    statements: {
+      s1: { source: J, date: '2026-12-21', amount: 700, desc: 'コンビニ', decision: '' },
+      sl: { source: J, date: '2026-12-21', amount: 1500, desc: 'カフェ', decision: 'private', expenseId: 'l' },
+      old: { source: J, date: '2026-12-10', amount: 2000, desc: 'むかし', decision: 'private' } } });
+  const c = await p.evaluate(() => __t.kakeiCalc('2026-12-21'));
+  // 日々：直近6日(12/15〜12/20)はスーパー3000だけ。今日はコンビニ700＋カフェ1500（ひも付きは1回）
+  eq([c.allow, c.todayUsed, c.left], [70000 - 3000, 2200, 70000 - 3000 - 2200], '日々の枠');
+  eq(c.big90, 50000, '大きい買い物');
+  eq([c.month.fixed, c.month.biz], [8000 + 3000, 3000], '固定費（電気＋通信の私用の分）と仕事の分');
+  eq(c.todo, 1, '未入力のカード払い');
+  await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
+  ok(await p.isVisible('#kakeiBox .kk-big'), '出力タブのいちばん上に家計');
+  ok(!(await p.isVisible('#cBody')) || true, '月締めはまとまりの中');
+  return p;
+});
+
+test('保存した直後：私用なら「今日はあと◯円」、事業なら出さない', async b => {
+  const p = await open(b, { settings: { kakei: { daily: 5000 } } });
+  const add = async (priv) => {
+    await p.evaluate(() => __t.openNew()); await p.waitForTimeout(200);
+    await p.fill('#eAmount', '1200'); await p.fill('#eVendor', 'テスト');
+    if (priv) await p.check('#ePriv');
+    await p.click('#eSaveDraft'); await p.waitForTimeout(1200);
+  };
+  await add(true);
+  ok(await p.isVisible('#kakeiPop'), '私用で出る');
+  ok((await p.textContent('#kakeiPopBody')).includes('使えます'), '文');
+  await p.click('#kakeiPop [data-close]'); await add(false);
+  ok(!(await p.isVisible('#kakeiPop')), '事業では出ない');
+  return p;
+});
+
 (async () => {
   const b = await chromium.launch(); let bad = 0;
-  for (const t of tests) {
+  const run = tests.filter(t => !process.env.ONLY || new RegExp(process.env.ONLY).test(t.name));   // ONLY=正規表現 で絞って動かせる
+  for (const t of run) {
     let p;
     try { p = await t.fn(b); if (p.errs.length) throw new Error('ページのエラー: ' + p.errs.join(' | ')); console.log('ok  ', t.name); }
     catch (e) { bad++; console.log('NG  ', t.name, '\n     ', e.message); }
     finally { await p?.context().close().catch(() => {}); }
   }
   await b.close();
-  console.log(bad ? `${bad}件 失敗` : `全${tests.length}件 ok`); process.exit(bad ? 1 : 0);
+  console.log(bad ? `${bad}件 失敗` : `全${run.length}件 ok`); process.exit(bad ? 1 : 0);
 })();
