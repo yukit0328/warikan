@@ -17,7 +17,7 @@ async function open(b, data) {
   const ctx = await b.newContext({ viewport: { width: 400, height: 860 } });
   const p = await ctx.newPage(); p.errs = []; p.dialogs = [];
   p.on('pageerror', e => p.errs.push(e.message));
-  p.on('dialog', d => { p.dialogs.push(d.message()); d.accept(); });
+  p.on('dialog', d => { p.dialogs.push(d.message()); d.type() === 'prompt' ? d.accept(d.defaultValue()) : d.accept(); });   // 入力は出てきた案のままOK
   await ctx.route('https://example.test/**', r => r.fulfill({ contentType: 'text/html', body: PAGE }));
   await ctx.route(/cdnjs|gstatic|googleapis/, r => r.abort());
   await p.goto('https://example.test/keihi.html#trial');
@@ -1066,6 +1066,18 @@ test('受け箱：同じメールがまた届いても明細は1行のまま。�
   await p.evaluate(() => __t.applyMailInbox([{ id: 'abc', kind: 'card', card: 'JCBカード', date: '2026-12-19', amount: 500, desc: 'X' }, { id: 'del', kind: 'card', card: 'JCBカード', date: '2026-12-18', amount: 900, desc: 'Y' }])); await p.waitForTimeout(500);
   const raw = await p.evaluate(() => JSON.parse(localStorage.getItem('keihi-trial')).statements);
   eq([Object.keys(raw).length, raw['mail-abc'].decision, raw['mail-del'].removed], [2, 'private', true], '増えない・仕分けそのまま・取り消しのまま');
+  return p;
+});
+
+test('支払方法：設定の欄で行を消してまとめたら、消した名前の記録をどこへ付け替えるか聞いて付け替える', async b => {
+  const p = await open(b, { settings: { payMethods: '現金,はい,事業主借\n個人カード,はい,事業主借\nJCBカード,はい,事業主借' },
+    expenses: { a: { date: '2026-12-01', amount: 100, vendor: 'x', status: 'private', payMethod: '個人カード' } },
+    statements: { s1: { source: '個人カード', date: '2026-12-01', amount: 100, desc: 'x', decision: '' } } });
+  await p.evaluate(() => __t.goTab('settings')); await p.waitForTimeout(200);
+  await p.fill('#sPays', '現金,はい,事業主借\nJCBカード,はい,事業主借');
+  await p.click('#sSave'); await p.waitForTimeout(1200);
+  ok(p.dialogs.some(d => d.includes('どの名前に付け替えますか')), '聞く');
+  eq([(await ex(p, 'a')).payMethod, (await stOf(p, 's1')).source], ['JCBカード', 'JCBカード'], '付け替わる');
   return p;
 });
 

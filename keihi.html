@@ -731,7 +731,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-21b';
+const VERSION = '2026-12-21c';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -4450,7 +4450,14 @@ $('sSave').onclick = async () => {
   if (!s.categories || !s.payMethods) { alert('科目と支払方法は空にできません'); return; }
   // 同じ行の名前が変わったら、記録も付け替える
   const names = t => t.split('\n').map(l => l.split(',')[0].trim()).filter(Boolean), was = names(settings.payMethods), now = names(s.payMethods);
-  if (was.length === now.length) for (let i = 0; i < was.length; i++) if (was[i] !== now[i] && !(await repointPay(was[i], now[i]))) return;
+  if (was.length === now.length) { for (let i = 0; i < was.length; i++) if (was[i] !== now[i] && !(await repointPay(was[i], now[i]))) return; }
+  // 行を消して、もうある名前にまとめたとき：消した名前の記録が残っていれば、どの名前に付け替えるか聞く（26/12/21 Yuki「保存しましたと出るが個人カードが残る」）
+  else for (const n of was.filter(n => !now.includes(n) && !(Array.isArray(me.pays) && me.pays.some(x => x.n === n)))) {
+    const u = payUse(n), c = u.e.length + u.s.length + u.r.length + u.v.length; if (!c) continue;
+    const guess = now.find(m => m !== n && kindGuess(m) === kindGuess(n)) || now[0];
+    const to = (prompt(`「${n}」を消しました。「${n}」で記録した ${c}件 を、どの名前に付け替えますか？（空にすると付け替えません）`, guess) ?? '').trim().slice(0, 20);
+    if (to && !(await repointPay(n, to))) return;
+  }
   await store.setSettings({ ...settings, ...s, csvVariants: settings.csvVariants || [] }); toast('保存しました');
 };
 
@@ -4477,6 +4484,7 @@ async function repointPay(from, to) {
   if (!n) return true;
   const parts = [['経費', u.e], ['明細', u.s], ['定期の支払い', u.r], ['取り込み形式', u.v]].filter(x => x[1].length).map(([l, a]) => `${l}${a.length}件`).join('・');
   if (!confirm(`「${from}」で記録した ${parts} を「${to}」に付け替えます。経費は変更履歴に残ります。よいですか？`)) return false;
+  toast(`付け替え中…（${n}件）。終わるまでこの画面のままにしてください`, 60000);
   for (const e of u.e) { const next = { ...e, payMethod: to }; delete next.id; await store.setExpense(e.id, clean(next)); await store.addHistory({ expenseId: e.id, action: 'edit', by: by(), note: `支払方法の付け替え：${from}→${to}`, before: snap(e), after: snap(next) }); }
   for (const x of u.s) { const { id, updatedAt, ...b } = x; await store.setStatement(id, { ...b, source: to }); }
   for (const x of u.r) { const { id, ...b } = x; await store.setRecurring(id, { ...b, payMethod: to }); }
