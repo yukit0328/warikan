@@ -109,6 +109,9 @@ button:disabled{opacity:.5;cursor:default}
 .fold[open]>summary{border-radius:14px 14px 0 0;border-bottom:none}
 .fold[open]>summary::after{content:"－"}
 .fold>section{border-top:none;border-radius:0 0 14px 14px;padding-top:4px}
+.xgrp{margin:0 0 14px}.xgrp>section{margin:0;border-radius:0}.xgrp>section:last-child{border-radius:0 0 14px 14px}
+.kk-big{font-size:28px;font-weight:800}.kk-bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin:6px 0}.kk-bar>i{display:block;height:100%;background:var(--accent)}.kk-over{color:#c0392b}
+.kk-tbl td{padding:3px 6px}.kk-tbl td.num{text-align:right}
 .help{margin-left:6px;width:22px;height:22px;padding:0;border-radius:999px;font-size:12px;vertical-align:2px}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:13;display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border-top:1px solid var(--line);padding:4px max(8px,env(safe-area-inset-left)) calc(4px + env(safe-area-inset-bottom))}
 .nav button{position:relative;flex-direction:column;gap:1px;background:none;border:none;color:var(--muted);padding:6px 0;font-size:10px;font-weight:700;border-radius:0}
@@ -441,12 +444,33 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 
   <!-- 出力 -->
   <div id="t-export" class="hidden">
+    <section id="kakeiSec">
+      <h2>家計</h2>
+      <div id="kakeiBox"></div>
+    </section>
+    <details class="fold xgrp" open><summary>毎月やること（月締め・精算書・MF用CSV）</summary>
     <section>
       <h2>月締め</h2>
       <p class="lead">月ごとに、やり残しがないかを確かめてから締めます。締めた月だけがCSVに出ます。締めた月の経費は、締めを外すまで直せません。</p>
       <div class="row"><div><label>月</label><input type="month" id="cMonth"></div><span></span></div>
       <div id="cBody"></div>
     </section>
+    <section>
+      <h2>月ごとの精算書（PDF）</h2>
+      <p class="lead">選んだ月の経費を、科目別・支払方法別の合計と明細（証憑番号つき）にまとめます。印刷画面が開くので「PDFに保存」を選んでください。私用は入りません。承認前のものは状態欄でわかります。</p>
+      <div class="row"><div><label>月</label><input type="month" id="pMonth"></div><button class="shrink" id="pMake" style="align-self:end">精算書を作る</button></div>
+    </section>
+    <section>
+      <h2>マネーフォワード取り込み用CSV</h2>
+      <p class="lead"><b>締めた月の</b>「承認済み」の経費のうち、MFに明細が入らない支払方法（現金・未連携口座など。設定で決めます）だけを仕訳にします。家事按分がある経費は事業分の金額で出します。</p>
+      <div class="row"><div><label>期間（から）</label><input type="date" id="xFrom"></div><div><label>期間（まで）</label><input type="date" id="xTo"></div></div>
+      <div class="checks"><label><input type="checkbox" id="xAgain">出力済みのものも含める</label><label><input type="checkbox" id="xSjis" checked>Shift_JISで保存（MF向け）</label></div>
+      <div id="xPreview" class="note"></div>
+      <button id="xCsv" style="margin-top:10px">CSVをダウンロード</button>
+      <p class="note">CSVの列はMFの仕訳帳インポート形式に合わせています。初回はMFで取り込みのプレビューを見て、列や税区分の名前がずれていないか確認してください（設定で直せます）。</p>
+    </section>
+    </details>
+    <details class="fold xgrp"><summary>年の申告（決算書の数字・減価償却など）</summary>
     <section>
       <h2>年の集計（青色申告決算書）</h2>
       <p class="lead">1年分の売上と承認済みの経費をまとめます。経費は勘定科目ごとに、家事按分のあとの事業分で出します。国税庁の「確定申告書等作成コーナー」で青色申告決算書を作るとき、この数字を写します。</p>
@@ -469,6 +493,8 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <h3>償却資産申告（市区町村、翌年1月）</h3>
       <div id="yShokyaku"></div>
     </section>
+    </details>
+    <details class="fold xgrp"><summary>売上・元入金</summary>
     <section>
       <h2>売上</h2>
       <p class="lead">売上は<b>働いた月（稼働月）</b>に入れます。帳簿では稼働月の末日に「売掛金／売上高」、入金された日に「事業主貸／売掛金」になります（入金先は個人の口座なので）。入金がまだなら入金日は空のままで、入ったら「直す」で入れてください。金額は税込みです。</p>
@@ -492,6 +518,8 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <p class="note">事業用の口座や財産がなければ 0 円のままで大丈夫です。</p>
       <div class="row" style="gap:8px;align-items:flex-end"><div><label for="sOpen">この年の元入金</label><input type="number" id="sOpen" inputmode="numeric"></div><button class="sub small shrink" id="sOpenSave" type="button">保存</button><span></span></div>
     </section>
+    </details>
+    <details class="fold xgrp"><summary>帳簿・書き出し（仕訳帳・バックアップ・電子取引）</summary>
     <section>
       <h2>帳簿（仕訳帳・総勘定元帳）</h2>
       <p class="lead">上で選んだ年の、承認済みの経費と売上を1件ずつ仕訳にした帳簿です。65万円控除の「複式簿記の帳簿」として保存しておきます。番号を押すと、元の経費や売上が開きます。</p>
@@ -504,29 +532,9 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div id="bBody" style="overflow-x:auto;max-height:70vh;overflow-y:auto"></div>
     </section>
     <section>
-      <h2>マネーフォワード取り込み用CSV</h2>
-      <p class="lead"><b>締めた月の</b>「承認済み」の経費のうち、MFに明細が入らない支払方法（現金・未連携口座など。設定で決めます）だけを仕訳にします。家事按分がある経費は事業分の金額で出します。</p>
-      <div class="row"><div><label>期間（から）</label><input type="date" id="xFrom"></div><div><label>期間（まで）</label><input type="date" id="xTo"></div></div>
-      <div class="checks"><label><input type="checkbox" id="xAgain">出力済みのものも含める</label><label><input type="checkbox" id="xSjis" checked>Shift_JISで保存（MF向け）</label></div>
-      <div id="xPreview" class="note"></div>
-      <button id="xCsv" style="margin-top:10px">CSVをダウンロード</button>
-      <p class="note">CSVの列はMFの仕訳帳インポート形式に合わせています。初回はMFで取り込みのプレビューを見て、列や税区分の名前がずれていないか確認してください（設定で直せます）。</p>
-    </section>
-    <section>
-      <h2>月ごとの精算書（PDF）</h2>
-      <p class="lead">選んだ月の経費を、科目別・支払方法別の合計と明細（証憑番号つき）にまとめます。印刷画面が開くので「PDFに保存」を選んでください。私用は入りません。承認前のものは状態欄でわかります。</p>
-      <div class="row"><div><label>月</label><input type="month" id="pMonth"></div><button class="shrink" id="pMake" style="align-self:end">精算書を作る</button></div>
-    </section>
-    <section>
       <h2>バックアップ</h2>
       <p class="lead">経費・証憑の記録・履歴をまとめて1つのファイルにします。月に1回、ドライブに保存しておくと安心です。</p>
       <div class="row"><button class="sub shrink" id="bkDl">ダウンロード</button><button class="sub shrink" id="bkDrive">ドライブに保存</button><span></span></div>
-      <h3>過去分の印をさかのぼって直す</h3>
-      <p class="note" style="margin:4px 0">レシートの日付が、アプリに入れた日より10日以上前なら「過去分」、10日未満なら過去分ではない、という決まりで入れてある経費を直します。押すと付ける・外す件数と一覧が出て、確かめてから直します。締めた月は変えません。</p>
-      <button class="sub small" id="pastFix">過去分をさかのぼって直す</button>
-      <h3>請求書のファイル名を直す</h3>
-      <p class="note" style="margin:4px 0">ドライブの「メール請求書」でファイル名を変えたとき、見回りが新しい名前を届けます。押すと前と後の名前の一覧が出て、確かめてから直します。証憑の記録は消さずに、表示の名前・このアプリのドライブのファイル名を変えて、履歴に前の名前を残します。</p>
-      <button class="sub small" id="billFix">請求書のファイル名を直す</button>
       <h3>電子取引の保存（事業_電子取引）</h3>
       <p class="note" style="margin:4px 0">メール・Webで受け取った領収書・請求書で、承認済みの事業の経費（26/4/1以後）に付いたものを、ドライブの「事業_電子取引\年」へ <b>発行日(yymmdd)_取引先_金額</b> の名前で移します（コピーしないので1部だけ）。置いたあとは書き換えません。金額などを直したときや私用・削除になったときは、元のファイルを同じ年の old に残して置き直します。紙の写真は経費レシートのままです。</p>
       <p class="note" id="denshiInfo" style="margin:4px 0"></p>
@@ -535,6 +543,17 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <h3>全項目CSV（ほかの会計ソフト用）</h3>
       <button class="sub small" id="allCsv">全項目CSVをダウンロード</button>
     </section>
+    </details>
+    <details class="fold xgrp"><summary>直す道具</summary>
+    <section>
+      <h3>過去分の印をさかのぼって直す</h3>
+      <p class="note" style="margin:4px 0">レシートの日付が、アプリに入れた日より10日以上前なら「過去分」、10日未満なら過去分ではない、という決まりで入れてある経費を直します。押すと付ける・外す件数と一覧が出て、確かめてから直します。締めた月は変えません。</p>
+      <button class="sub small" id="pastFix">過去分をさかのぼって直す</button>
+      <h3>請求書のファイル名を直す</h3>
+      <p class="note" style="margin:4px 0">ドライブの「メール請求書」でファイル名を変えたとき、見回りが新しい名前を届けます。押すと前と後の名前の一覧が出て、確かめてから直します。証憑の記録は消さずに、表示の名前・このアプリのドライブのファイル名を変えて、履歴に前の名前を残します。</p>
+      <button class="sub small" id="billFix">請求書のファイル名を直す</button>
+    </section>
+    </details>
   </div>
 
   <!-- 設定（右上の歯車） -->
@@ -672,6 +691,12 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="sheet-f"><button class="sub" data-close>閉じる</button></div>
 </div></div>
 
+<div class="overlay hidden" id="kakeiPop"><div class="sheet">
+  <div class="sheet-h"><h2>保存しました</h2><button class="linkbtn" data-close>閉じる</button></div>
+  <div id="kakeiPopBody"></div>
+  <div class="row" style="margin-top:14px"><button class="sub shrink" data-close>閉じる</button><button id="kakeiPopGo">家計を見る</button></div>
+</div></div>
+
 <div class="overlay hidden" id="noteSheet"><div class="sheet">
   <div class="sheet-h"><h2>支払メモ</h2><button class="linkbtn" data-close>閉じる</button></div>
   <p class="note">レシートのない支払い（LUUP・タクシーなど）の目的を、その場で書いておけます。あとでカード明細を取り込むと、同じ日（前後1日）でお店の名前か金額が合う行に「メモ」として出て、事業の提案になります。税理士AI君もこのメモを見て判断します。</p>
@@ -706,7 +731,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-21a';
+const VERSION = '2026-12-21b';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -1818,7 +1843,7 @@ function goTab(t, how = '') {
   if (t === 'cal') renderCal();
   if (t === 'bell') { renderBell(); markBellSeen(); }
   if (t === 'consult') renderConsultTab();
-  if (t === 'export') { renderClose(); renderExportPreview(); }
+  if (t === 'export') { renderKakei(); renderClose(); renderExportPreview(); }
   if (typeof fabMode === 'function') try { fabMode(); } catch {}
   saveView();
   scrollTo(0, 0);
@@ -2717,8 +2742,9 @@ async function applyMailInbox(list) {
     try {
       if (m.kind === 'order') { await addOrder(m); await store.deleteMail(m.id); continue; }
       const id = 'mail-' + String(m.id).slice(0, 30);
+      // 同じメールがまた届いても（GASと見回りの両方・送り直し）、同じ id の行があれば足さない。取り消した行（removed）も生き返らせない（26/12/21）
       const line = { source: paySourceOf(m.card), date: String(m.date || ''), amount: Math.round(Number(m.amount) || 0), desc: String(m.desc || '').slice(0, 80) };
-      if (/^\d{4}-\d{2}-\d{2}$/.test(line.date) && line.amount && !statements.some(x => x.id === id) && !statements.some(x => !x.mail && sameLine(x, line))) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(line.date) && line.amount && !allStatements.some(x => x.id === id) && !statements.some(x => !x.mail && sameLine(x, line))) {
         await store.setStatement(id, { ...line, decision: '', mail: m.kind === 'receipt' ? 'receipt' : 'card', importedAt: store.now(), by: 'おてつだいAI' });
         added++;
       }
@@ -3086,9 +3112,10 @@ async function saveEditOnce(apply) {
   if (wantPriv && apply) {
     try { await sendConsult(editing, next, PRIV_Q, 'private'); }
     catch (err) { console.error(err); await store.setExpense(editing, clean({ ...next, privCheck: 'draft' })); toast('申請を送れませんでした'); return; }
-    $('editSheet').classList.add('hidden'); toast('私用として申請しました。見回りで節税くん・ベテランくんが確認します'); return;
+    $('editSheet').classList.add('hidden'); toast('私用として申請しました。見回りで節税くん・ベテランくんが確認します'); if (isNew) kakeiPop(); return;
   }
   if (wantPriv) apply = false;
+  if (wantPriv && isNew && next.amount) kakeiPop();
   if (apply) {
     try { await sendConsult(editing, next, '承認をお願いします（申請）', 'apply'); }
     catch (err) { console.error(err); await store.setExpense(editing, clean({ ...next, status: 'draft' })); toast('申請を送れませんでした'); return; }
@@ -3385,6 +3412,87 @@ function receiptMatch(st, linked) {
   return expenses.find(e => !e.deleted && e.status !== 'private' && !e.fromStatement && !linked.has(e.id) && e.amount === st.amount
     && (!e.payMethod || e.payMethod === st.source) && (!e.date || dayDiff(e.date, st.date) <= 3));
 }
+// ----- 家計の枠（家計の入口化 CR-03・CR-09、26/12/21 Yuki。計算は変更依頼 5.4、設定値は 5.5）-----
+// 支払い1件ごとに上から当てはめる：1 仕事の経費 → 2 旅行 → 3 固定費・税金 → 4 大きい買い物（1万円以上）→ 5 日々。
+// ひも付いた組は1件（金額はカード明細の行）。家事按分のある経費は、事業の分＝仕事、残り＝私用として当てはめる（CR-09）。
+// 現金・PayPay も日々に入れる。ATMの引出・PayPayのチャージは支払いではないので数えない。未仕分けのカード明細も「未入力のカード払い」として数える
+const KAKEI_DEF = { daily: 9800, big90: 800000, bigLine: 10000, bizMonth: 200000, cardMonth: 660000 };
+const kakeiSet = () => ({ ...KAKEI_DEF, ...((settings.kakei && typeof settings.kakei === 'object') ? settings.kakei : {}) });
+const FIXED_HH = ['住居', '水道光熱', '通信', '保険', '税金', '社会保険', '税金・社会保険'];
+const FIXED_CAT = { 通信費: '通信', 水道光熱費: '水道光熱', 地代家賃: '住居', 損害保険料: '保険', 租税公課: '税金' };
+const NOT_PAY = /ATM|ＡＴＭ|引出|引き出し|チャージ/i;
+const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+function kakeiItems() {
+  const K = kakeiSet(), trips = Array.isArray(K.trips) ? K.trips : [], out = [];
+  const stOfE = id => statements.find(x => x.id === id && x.expenseId);
+  const priv = (d, amt, name, hh, fixed, src) => {
+    if (!d || !amt || NOT_PAY.test(name || '')) return;
+    const tr = trips.find(t => t.from && t.to && d >= t.from && d <= t.to);
+    const cls = tr ? 'trip' : fixed || FIXED_HH.includes(hh) ? 'fixed' : amt >= K.bigLine ? 'big' : 'daily';
+    out.push({ d, amt, name, cls, trip: tr?.name || '', src });
+  };
+  for (const e of expenses) {
+    if (e.deleted || e.status === 'reading' || !e.amount) continue;
+    const st = e.cardSt && stOfE(e.cardSt), amt = st ? Math.round(+st.amount || 0) : Math.round(+e.amount || 0), d = e.date || e.receivedDate || '', name = e.vendor || e.item || '取引先未入力';
+    if (isPrivE(e)) { priv(d, amt, name, e.household || '', !!e.recurringId, 'e'); continue; }
+    const biz = Math.round(amt * ratioOf(e) / 100);
+    if (biz) out.push({ d, amt: biz, name, cls: 'biz', src: 'e' });
+    if (amt - biz) priv(d, amt - biz, name, FIXED_CAT[e.category] || e.household || '', !!e.recurringId || !!FIXED_CAT[e.category], 'e');   // 家事按分の私用の分
+  }
+  for (const x of statements) {
+    if (x.expenseId || x.decision === 'biz') continue;   // 経費の側で数える
+    priv(x.date, Math.round(+x.amount || 0), x.desc || '明細', x.household || '', false, x.decision === 'private' ? 's' : 'todo');
+  }
+  return out;
+}
+function kakeiCalc(day = today()) {
+  const K = kakeiSet(), items = kakeiItems(), ym = day.slice(0, 7), y = day.slice(0, 4);
+  const sum = (f) => items.filter(f).reduce((s, i) => s + i.amt, 0);
+  const in6 = i => i.d >= addDays(day, -6) && i.d < day, isToday = i => i.d === day;
+  const dailyPast6 = sum(i => i.cls === 'daily' && in6(i)), allow = 7 * K.daily - dailyPast6, todayUsed = sum(i => i.cls === 'daily' && isToday(i));
+  const big90 = sum(i => i.cls === 'big' && i.d > addDays(day, -90) && i.d <= day);
+  const month = {}, year = {}; for (const i of items) { if (i.d.startsWith(ym) && i.d <= day) month[i.cls] = (month[i.cls] || 0) + i.amt; if (i.d.startsWith(y) && i.d <= day) year[i.cls] = (year[i.cls] || 0) + i.amt; }
+  const dim = new Date(+y, +ym.slice(5, 7), 0).getDate(), dd = +day.slice(8, 10);
+  const trips = (Array.isArray(K.trips) ? K.trips : []).map(t => ({ ...t, used: sum(i => i.cls === 'trip' && i.trip === t.name) }));
+  return { K, day, allow, todayUsed, left: allow - todayUsed, last7: dailyPast6 + todayUsed, big90, bigLeft: K.big90 - big90, month, year, dim, dd,
+    monthEnd: Object.fromEntries(Object.entries(month).map(([k, v]) => [k, k === 'daily' ? Math.round(v / dd * dim) : v])), trips,
+    reading: expenses.filter(e => !e.deleted && e.status === 'reading').length, todo: statements.filter(x => !x.decision && !x.expenseId && x.amount > 0).length };
+}
+const KK_LABEL = { daily: '日々', big: '大きい買い物', fixed: '固定費・税金', trip: '旅行', biz: '仕事の経費' };
+function renderKakei() {
+  const el = $('kakeiBox'); if (!el) return;
+  const c = kakeiCalc(), K = c.K, pct = Math.max(0, Math.min(100, Math.round(c.last7 / (7 * K.daily) * 100)));
+  const row = (k, o) => `<tr><td>${KK_LABEL[k]}</td><td class="num">${yen(o[k] || 0)}</td></tr>`;
+  const tbl = o => `<table class="kk-tbl">${['daily', 'big', 'fixed', 'trip', 'biz'].map(k => row(k, o)).join('')}</table>`;
+  el.innerHTML = `<div class="note">今日あと</div><div class="kk-big ${c.left < 0 ? 'kk-over' : ''}">${c.left < 0 ? `${yen(-c.left)} 超えました` : yen(c.left)}</div>
+    <div class="kk-bar"><i style="width:${pct}%"></i></div><div class="note">直近7日の日々 ${yen(c.last7)}／${yen(7 * K.daily)}（1日の目安 ${yen(K.daily)}）</div>
+    <div class="row" style="margin-top:8px;gap:12px;flex-wrap:wrap"><span>大きい買い物（90日）残り <b>${yen(c.bigLeft)}</b></span>${c.trips.map(t => `<span>${esc(t.name)} 残り <b>${yen((t.budget || 0) - t.used)}</b></span>`).join('')}</div>
+    <div class="row" style="margin-top:6px;gap:12px;flex-wrap:wrap">${c.reading ? `<span class="badge reading">読み取り中 ${c.reading}件（金額はまだ）</span>` : ''}${c.todo ? `<span class="badge gray">未入力のカード払い ${c.todo}件</span>` : ''}</div>
+    <details style="margin-top:10px" id="kakeiMore"><summary>くわしく</summary>
+      <h3>日々</h3><p class="note">今日の枠＝7×1日の目安−直近6日の日々 ＝ ${yen(c.allow)}。今日使った分 ${yen(c.todayUsed)}。</p>
+      <h3>大きい買い物</h3><p class="note">1万円以上で、仕事・旅行・固定費のどれでもないもの。直近90日 ${yen(c.big90)}／${yen(K.big90)}。</p>
+      <h3>今月の途中（${c.day.slice(5, 7)}/${c.dd}まで）</h3>${tbl(c.month)}<p class="note">仕事の経費の目安 月${yen(K.bizMonth)}</p>
+      <h3>月末の見込み</h3>${tbl(c.monthEnd)}<p class="note">日々だけ今のペースで月末まで伸ばしています。</p>
+      <h3>年（${c.day.slice(0, 4)}年）</h3>${tbl(c.year)}
+      <h3>旅行</h3>${c.trips.length ? c.trips.map(t => `<p class="note">${esc(t.name)}（${fmtDate(t.from)}〜${fmtDate(t.to)}）${yen(t.used)}／予算 ${yen(t.budget || 0)}</p>`).join('') : '<p class="note">旅行の期間の入れ方は相談中です（決まるまで旅行の支払いは日々・大きい買い物に入ります）。</p>'}
+      <h3>目安を変える</h3><div class="row" style="gap:8px;align-items:flex-end"><div><label for="kkDaily">1日の目安（カード・現金・PayPay）</label><input type="number" id="kkDaily" inputmode="numeric" min="0" value="${K.daily}"></div><button class="sub small shrink" id="kkSave" type="button">保存</button></div>
+      <p class="note">数え方：仕事の経費・固定費（定期の支払いと、家計の分類が住居・水道光熱・通信・保険・税金・社会保険）は枠の外。家事按分のある経費は私用の分だけ家計に入ります。ATMの引出・チャージは数えません。</p>
+    </details>`;
+  $('kkSave').onclick = async () => {
+    const v = Math.round(+$('kkDaily').value); if (!(v > 0)) { toast('1日の目安を入れてください'); return; }
+    const next = { ...settings, kakei: { ...kakeiSet(), daily: v } }; await store.setSettings(next); settings = next; toast(`1日の目安を ${yen(v)} にしました`); renderKakei();
+  };
+}
+// 保存した直後：今日あといくら使えるか（事業の経費のときは出さない）
+function kakeiPop() {
+  setTimeout(() => {
+    const c = kakeiCalc();
+    $('kakeiPopBody').innerHTML = c.left < 0 ? `<p class="kk-big kk-over">今日の枠を ${yen(-c.left)} 超えました</p>` : `<p>今日はあと</p><p class="kk-big">${yen(c.left)}</p><p>使えます</p>`;
+    $('kakeiPop').classList.remove('hidden');
+  }, 600);
+}
+$('kakeiPopGo').onclick = () => { $('kakeiPop').classList.add('hidden'); goTab('export'); };
+
 // ----- 自動ひも付け（家計の入口化 CR-01、26/12/21 Yuki）-----
 // 入力した支払い（事業も私用も）とカード明細の行が「金額が同じ・日付3日以内・支払方法が同じ（空でもよい）・相手がまだひも付いていない」で
 // 1件に決まれば自動でひも付ける（複数なら日付がいちばん近い1件。決めきれなければ自動にしない）。マイナスの行・締めた月は触らない。
@@ -4440,7 +4548,7 @@ function start() {
     settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
     render();
     loaded = true; readyOk(); needRcSoon(); applyAiResults(); applyConsultAnswers(); applyMailInbox(); applySortAnswers(); runLinks(); runAutoLink();
-    if (tab === 'export') renderClose();
+    if (tab === 'export') { renderKakei(); renderClose(); }
     if (first) { first = false; restoreView(); runRecurring(); upFlush(); checkPatrol(); setInterval(checkPatrol, 10 * 60e3); store.sweepQueues?.().catch(err => console.warn('sweep', err?.code || err)); }
   });
 }
