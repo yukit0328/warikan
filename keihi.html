@@ -361,7 +361,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 
   <div id="t-sort" class="hidden">
     <div class="subh"><button class="linkbtn shrink back" type="button">‹ 戻る</button><h2>カード明細の仕分け</h2></div>
-    <div id="mDup"></div>
+    <div id="mAuto"></div><div id="mDup"></div>
     <section>
       <p class="lead">○＝事業の経費、×＝私用（家計）。迷うものは飛ばしてかまいません。一度決めたお店は、次から同じ答えを提案します。レシートを先に入れてある支払いは、自動でひも付けます。</p>
       <div class="filters" id="mFilters">
@@ -706,7 +706,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-19a';
+const VERSION = '2026-12-21a';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -1094,7 +1094,7 @@ let consult = [];
 let expenses = [], evidence = [], recurring = [], statements = [], learn = {}, editing = null, editingRec = null, tab = 'home';
 let newExp = null;   // ＋から開いた、まだ保存していない経費
 const curExp = () => expenses.find(x => x.id === editing) || (newExp && newExp.id === editing ? newExp : null);
-const FIELDS = ['rcDetail', 'aiFill', 'aiWhy', 'aiMismatch', 'shotNote', 'linkCheck', 'rcLater', 'catSuggest', 'catSuggestR', 'linkedTo', 'date', 'receivedDate', 'amount', 'taxRate', 'amount10', 'amount8', 'vendor', 'invoiceNo', 'category', 'payMethod', 'ratio', 'item', 'purpose', 'guests', 'memo', 'tags', 'past', 'paperKept', 'noReceipt', 'noReceiptWhy', 'status', 'aiNote', 'recurringId', 'exportedAt', 'deleted', 'fromStatement', 'notDup', 'household', 'createdBy', 'updatedBy', 'fixSaved', 'assetKind', 'useDate', 'acqDate', 'assetName', 'qty'];
+const FIELDS = ['rcDetail', 'aiFill', 'aiWhy', 'aiMismatch', 'shotNote', 'linkCheck', 'rcLater', 'catSuggest', 'catSuggestR', 'linkedTo', 'date', 'receivedDate', 'amount', 'taxRate', 'amount10', 'amount8', 'vendor', 'invoiceNo', 'category', 'payMethod', 'ratio', 'item', 'purpose', 'guests', 'memo', 'tags', 'past', 'paperKept', 'noReceipt', 'noReceiptWhy', 'status', 'aiNote', 'recurringId', 'exportedAt', 'deleted', 'fromStatement', 'notDup', 'household', 'createdBy', 'updatedBy', 'fixSaved', 'assetKind', 'useDate', 'acqDate', 'assetName', 'qty', 'cardSt'];
 const snap = e => Object.fromEntries(FIELDS.filter(f => !['exportedAt'].includes(f) && e[f] !== undefined).map(f => [f, e[f]]));
 const clean = o => { const r = {}; for (const [k, v] of Object.entries(o)) if (v !== undefined && !['updatedAt'].includes(k)) r[k] = v; r.updatedBy = user?.email || 'trial'; return r; };
 const evOf = eid => evidence.filter(v => v.expenseId === eid).sort((a, b) => ms(a.uploadedAt) - ms(b.uploadedAt));
@@ -1201,7 +1201,7 @@ function kakeiFiltered(all = false, todoOnly = false) {
   const pay = $('fPay').value, hh = all || todoOnly ? '' : $('fHh').value;
   const rows = todoOnly ? todoRows() : [...(all ? todoRows() : []),
     ...expenses.filter(e => !e.deleted && (all || isPrivE(e))).map(e => ({ m: expMeta(e), id: e.id, kind: 'e', biz: !isPrivE(e), date: e.date || '', name: e.vendor || e.item || '取引先未入力', amount: e.amount || 0, pay: e.payMethod || '', hh: isPrivE(e) ? e.household || '' : e.category || '科目未選択', text: [e.vendor, e.item, e.memo, e.tags, e.purpose].join(' ') })),
-    ...statements.filter(x => x.decision === 'private').map(x => ({ m: stMeta(x), id: x.id, kind: 's', date: x.date || '', name: x.desc || '', amount: x.amount || 0, pay: x.source || '', hh: x.household || '', text: x.desc || '' }))];
+    ...privSts().map(x => ({ m: stMeta(x), id: x.id, kind: 's', date: x.date || '', name: x.desc || '', amount: x.amount || 0, pay: x.source || '', hh: x.household || '', text: x.desc || '' }))];
   return rows.filter(r => (!from || r.date >= from) && (!to || r.date <= to) && (min === '' || r.amount >= +min) && (max === '' || r.amount <= +max)
     && (!txt || r.text.toLowerCase().includes(txt)) && (!pay || r.pay === pay) && (!hh || (hh === '__none' ? !r.hh : r.hh === hh)) && chipOk(r.m))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -1519,7 +1519,7 @@ function journal(e) {
 // 家計簿くんは1日ぶんの私用をまとめて1投稿
 function kakeiPosts() {
   const days = {};
-  for (const x of statements.filter(x => x.decision === 'private')) (days[x.date] ||= []).push({ n: x.desc, a: x.amount, h: x.household });
+  for (const x of privSts()) (days[x.date] ||= []).push({ n: x.desc, a: x.amount, h: x.household });
   for (const e of expenses.filter(e => !e.deleted && e.status === 'private')) (days[e.date || ''] ||= []).push({ n: e.vendor || e.item || '取引先未入力', a: e.amount || 0, h: e.household });
   return Object.entries(days).map(([d, l]) => ({ d, html: postOf('kakei', fmtDate(d), `${fmtDate(d)} の私用 <b>${l.length}件 ${yen(l.reduce((s, x) => s + x.a, 0))}</b>`, `<div class="mini">${l.slice(0, 3).map(x => `${esc(x.n)} ${yen(x.a)}${x.h ? `（${esc(x.h)}）` : ''}`).join('<br>')}${l.length > 3 ? `<br>ほか ${l.length - 3}件` : ''}</div><button class="linkbtn shrink" style="margin-top:4px">詳細を見る</button>`, 'day:' + d) }));
 }
@@ -1588,7 +1588,7 @@ function calItems() {
     out.push({ d, st, amt: Math.round(+e.amount || 0), name: e.vendor || e.item || (e.status === 'reading' ? 'AI読み取り中' : '取引先未入力'), eid: e.id, reading: e.status === 'reading' });
   }
   for (const x of statements) {
-    if (!x.date || (x.decision && x.decision !== 'private')) continue;   // 経費にした明細は経費の側で数える
+    if (!x.date || (x.decision && x.decision !== 'private') || pairedPrivSt(x)) continue;   // 経費にした明細・私用の経費とひも付いた明細は経費の側で数える
     out.push({ d: x.date, st: x.decision === 'private' ? 'priv' : 'todo', amt: Math.round(+x.amount || 0), name: x.desc || '明細', sid: x.id });
   }
   return out.filter(i => calKind === 'all' || (calKind === 'priv' ? i.st === 'priv' : i.st !== 'priv' && i.st !== 'todo'));
@@ -1635,7 +1635,7 @@ function renderProfile() {
     stat = `経費 ${l.length}件・要確認 ${cnt('draft')}・申請中 ${cnt('applied')}・承認済み ${cnt('done')}`;
     body = l.length ? `<section>${l.slice(0, 200).map(expCard).join('')}</section>` : '<section><p class="empty">まだありません。</p></section>';
   } else if (c === 'kakei') {
-    const rows = [...statements.filter(x => x.decision === 'private').map(x => ({ d: x.date, n: x.desc, a: x.amount, h: x.household || '分類なし' })),
+    const rows = [...privSts().map(x => ({ d: x.date, n: x.desc, a: x.amount, h: x.household || '分類なし' })),
       ...expenses.filter(e => !e.deleted && e.status === 'private').map(e => ({ d: e.date || '', n: e.vendor || e.item || '取引先未入力', a: e.amount || 0, h: e.household || '分類なし' }))];
     const months = {}; for (const r of rows) if (!profileDay || r.d === profileDay) (months[profileDay || r.d.slice(0, 7)] ||= []).push(r);
     stat = `私用 ${rows.length}件・${yen(rows.reduce((s, r) => s + r.a, 0))}`;
@@ -1696,7 +1696,7 @@ function notices() {
   const stAt = l => Math.max(0, ...l.map(x => ms(x.updatedAt) || ms(x.createdAt) || 0));
   const todo = statements.filter(x => !x.decision);
   if (todo.length) out.push({ c: 'kakei', about: 'カード明細', text: `仕分け待ちが ${todo.length}件 あるよ。事業か私用か決めてね。`, open: true, at: stAt(todo), act: 'sort:todo' });
-  const noHh = statements.filter(x => x.decision === 'private' && !x.household);
+  const noHh = privSts().filter(x => !x.household);
   if (noHh.length) out.push({ c: 'kakei', about: '家計簿', text: `家計の分類が決まっていない私用が ${noHh.length}件 あるよ。`, open: true, at: stAt(noHh), act: 'sort:private' });
   const dp = typeof dupPairs === 'function' ? dupPairs() : [];
   if (dp.length) out.push({ c: 'keihi', about: 'カード明細とレシート', text: `重なっているかもしれない組が ${dp.length}組 あるよ。まとめてね。`, open: true, at: Math.max(0, ...dp.map(([S, R]) => enteredKey(R))), act: 'sort:' });
@@ -3385,6 +3385,69 @@ function receiptMatch(st, linked) {
   return expenses.find(e => !e.deleted && e.status !== 'private' && !e.fromStatement && !linked.has(e.id) && e.amount === st.amount
     && (!e.payMethod || e.payMethod === st.source) && (!e.date || dayDiff(e.date, st.date) <= 3));
 }
+// ----- 自動ひも付け（家計の入口化 CR-01、26/12/21 Yuki）-----
+// 入力した支払い（事業も私用も）とカード明細の行が「金額が同じ・日付3日以内・支払方法が同じ（空でもよい）・相手がまだひも付いていない」で
+// 1件に決まれば自動でひも付ける（複数なら日付がいちばん近い1件。決めきれなければ自動にしない）。マイナスの行・締めた月は触らない。
+// 「戻す」で外した行（noAuto）は二度と自動にしない。最初の1回は一覧で確かめてから（settings.autoLinkOn）
+const pairedPrivSt = x => !!(x.decision === 'private' && x.expenseId && expenses.some(e => e.id === x.expenseId && !e.deleted && e.status === 'private'));
+const privSts = () => statements.filter(x => x.decision === 'private' && !pairedPrivSt(x));   // 家計で数える明細（私用の経費とひも付いた行は経費の側で1回だけ数える）
+function autoCands(st, linked) {
+  if (st.decision || st.expenseId || st.noAuto || st.removed || !(st.amount > 0) || !st.date || isClosed(st.date)) return [];
+  return expenses.filter(e => !e.deleted && !e.fromStatement && e.status !== 'reading' && !linked.has(e.id) && !e.cardSt && e.amount === st.amount
+    && e.date && dayDiff(e.date, st.date) <= 3 && !isClosed(e.date) && (!e.payMethod || e.payMethod === st.source));
+}
+function autoPairs() {
+  const linked = linkedIds(), used = new Set(), out = [];
+  for (const st of [...statements].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)))) {
+    const c = autoCands(st, linked).filter(e => !used.has(e.id)); if (!c.length) continue;
+    const best = Math.min(...c.map(e => dayDiff(e.date, st.date))), top = c.filter(e => dayDiff(e.date, st.date) === best);
+    if (top.length !== 1) continue;   // 同じ日の同じ金額が2件など：自動にしない（Yukiが選ぶ）
+    // 同じ経費をほかの明細の行も取り合うなら、日付が近いほうが勝つ。同じ近さなら自動にしない
+    const e = top[0], rivals = statements.filter(o => o.id !== st.id && autoCands(o, linked).some(x => x.id === e.id) && dayDiff(e.date, o.date) <= best);
+    if (rivals.length) continue;
+    used.add(e.id); out.push([st, e]);
+  }
+  return out;
+}
+async function linkPair(st, e, auto) {
+  const { id, ...base } = st, priv = e.status === 'private';
+  const next = { ...e, cardSt: st.id }; delete next.id;
+  if (!priv) { next.payMethod = e.payMethod || st.source; next.date = e.date || st.date; if (!e.ratio && next.category) next.ratio = cats().find(c => c.name === next.category)?.ratio ?? 100; }
+  else if (!e.payMethod) next.payMethod = st.source;
+  await store.setExpense(e.id, clean(next));
+  await store.addHistory({ expenseId: e.id, action: 'link', by: auto ? 'アプリ（自動ひも付け）' : by(), note: `カード明細とひも付け：${st.date} ${st.desc || ''} ${st.amount}円`, before: snap(e), after: snap(next) });
+  const d = priv ? { decision: 'private', household: e.household || '', category: '', privCheck: 'linked' } : { decision: 'biz', category: e.category || '', household: '' };
+  await store.setStatement(id, { ...base, ...d, expenseId: e.id, decidedAt: store.now(), ...(auto ? { auto: 1 } : {}) });
+}
+let autoBusy = false;
+async function runAutoLink() {
+  if (autoBusy || !loaded || !settings.autoLinkOn) return;
+  autoBusy = true;
+  try {
+    const pairs = autoPairs(); let n = 0;
+    for (const [st, e] of pairs) {
+      const s2 = statements.find(x => x.id === st.id), e2 = expenses.find(x => x.id === e.id);   // 書く前にもう一度確かめる（ほかの端末が先に決めていたら飛ばす）
+      if (!s2 || s2.decision || s2.expenseId || !e2 || e2.cardSt || linkedIds().has(e.id)) continue;
+      try { await linkPair(s2, e2, true); n++; } catch (err) { console.warn('autolink', err?.code || err); }
+    }
+    if (n) toast(`カード明細と ${n}件 自動でひも付けました（明細の「戻す」で外せます）`);
+  } finally { autoBusy = false; }
+}
+// 最初の1回：今あるデータで合う組を一覧で見せ、Yukiが確かめてからひも付けて、以後は自動にする
+function renderAutoFirst() {
+  const el = $('mAuto'); if (!el) return;
+  if (settings.autoLinkOn) { el.innerHTML = ''; return; }
+  const pairs = autoPairs();
+  if (!pairs.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="banner"><b>自動ひも付けの準備</b>：入力した支払いとカード明細で、金額と日付（3日以内）が合う組が <b>${pairs.length}組</b> あります。一覧を確かめて「ひも付けて、これから自動にする」を押すと、まとめてひも付き、以後は自動になります（私用の支払いも対象。家計では1回だけ数えます）。
+    <details style="margin-top:6px"><summary>一覧を見る</summary>${pairs.map(([st, e]) => `<div class="mini" style="margin:4px 0">${fmtDate(st.date)} ${esc(st.desc || '')} ${yen(st.amount)} ＝ ${fmtDate(e.date)} ${esc(e.vendor || e.item || '取引先未入力')}（${e.status === 'private' ? '私用' : '事業'}）</div>`).join('')}</details>
+    <div class="row" style="margin-top:6px"><button class="small shrink" id="mAutoOn">ひも付けて、これから自動にする</button></div></div>`;
+  $('mAutoOn').onclick = async ev => {
+    ev.currentTarget.disabled = true;
+    const next = { ...settings, autoLinkOn: Date.now() }; await store.setSettings(next); settings = next;
+    await runAutoLink(); renderStatements();
+  };
+}
 function suggestOf(st, linked) {
   const m = st.amount > 0 ? receiptMatch(st, linked) : null;
   const o = orderFor(st), l = learn[stKey(st)];
@@ -3445,7 +3508,7 @@ function renderStatements() {
     el.querySelector('.m-q')?.addEventListener('input', ev => { stAskText[st.id] = ev.target.value; });
     el.querySelector('.m-send')?.addEventListener('click', () => askLine(st, el.querySelector('.m-q').value.trim()));
   });
-  renderDupes(); renderPrivTodo(); renderSortBar(); renderImports();
+  renderAutoFirst(); renderDupes(); renderPrivTodo(); renderSortBar(); renderImports();
 }
 ['mShow', 'mMonth', 'mSrc'].forEach(id => $(id).oninput = () => { sortOne = ''; renderStatements(); });
 // 明細の行への相談（相談の宛先は 'st-'+行ID。○で経費にしたときもその経費の相談欄につながる）
@@ -3474,6 +3537,7 @@ async function stDecide(st, d, choice) {
     if (sg.match) {
       const e = sg.match, next = { ...e }; delete next.id;
       next.payMethod = e.payMethod || st.source; next.date = e.date || st.date; next.category = e.category || cat;
+      next.cardSt = st.id;
       if (sg.note && !e.purpose) next.purpose = sg.note.t;
       if (!e.ratio && next.category) next.ratio = cats().find(c => c.name === next.category)?.ratio ?? 100;
       await store.setExpense(e.id, clean(next));
@@ -3508,8 +3572,9 @@ async function stUndo(st) {
     await store.setExpense(e.id, clean(next));
     await store.addHistory({ expenseId: e.id, action: 'delete', by: by(), before: snap(e), after: snap(next) });
   }
-  delete base.privCheck;
-  await store.setStatement(id, { ...base, decision: '', expenseId: '', category: '', household: '' });
+  delete base.privCheck; delete base.auto;
+  if (e && e.cardSt === st.id && !e.deleted && e.fromStatement !== st.id) { const next = { ...e }; delete next.id; delete next.cardSt; await store.setExpense(e.id, clean(next)); }
+  await store.setStatement(id, { ...base, decision: '', expenseId: '', category: '', household: '', ...(st.expenseId ? { noAuto: 1 } : {}) });
 }
 // 同じレシートを2回入れたかも：金額が同じで、登録番号か取引先が同じ（日付があれば1日以内）。あとから入れた方に印を付ける
 function sameReceiptOf(e) {
@@ -4374,7 +4439,7 @@ function start() {
     expenses = st.expenses; evidence = st.evidence; recurring = st.recurring; allStatements = st.statements || []; statements = allStatements.filter(x => !x.removed); learn = st.learn || {}; consult = st.consult || [];
     settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
     render();
-    loaded = true; readyOk(); needRcSoon(); applyAiResults(); applyConsultAnswers(); applyMailInbox(); applySortAnswers(); runLinks();
+    loaded = true; readyOk(); needRcSoon(); applyAiResults(); applyConsultAnswers(); applyMailInbox(); applySortAnswers(); runLinks(); runAutoLink();
     if (tab === 'export') renderClose();
     if (first) { first = false; restoreView(); runRecurring(); upFlush(); checkPatrol(); setInterval(checkPatrol, 10 * 60e3); store.sweepQueues?.().catch(err => console.warn('sweep', err?.code || err)); }
   });

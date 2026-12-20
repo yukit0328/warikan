@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'keihi.html'), 'utf8');
 // テスト用に、中の関数を window.__t から呼べるようにしたページを作る
-const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings};\n`;
+const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings, autoPairs, runAutoLink, stUndo, kakeiFiltered, privSts};\n`;
 const i = SRC.lastIndexOf('</script>');
 const PAGE = SRC.slice(0, i) + HOOK + SRC.slice(i);
 
@@ -940,6 +940,81 @@ test('ホーム画面の #cam：大きな撮影ボタンから撮って送ると
   // 撮らずに開くこともできる
   await p.reload(); await p.waitForTimeout(500);
   await p.click('#camGoSkip'); ok(!(await p.isVisible('#camGo')), '撮らずにアプリを開く');
+  return p;
+});
+
+// ----- 自動ひも付け（家計の入口化 CR-01・CR-02・CR-07）-----
+const J = 'JCBカード';
+const autoData = (ex, st, extra = {}) => ({ settings: { autoLinkOn: 1, ...(extra.settings || {}) }, expenses: ex, statements: st });
+const stOf = (p, id) => p.evaluate(id => __t.st().find(x => x.id === id), id);
+
+test('自動ひも付け：ぴったり（事業）はひも付き、明細は事業に決まる', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-01', amount: 1200, vendor: 'カフェ', status: 'draft', category: '会議費', payMethod: J } },
+    { s1: { source: J, date: '2026-12-02', amount: 1200, desc: 'カフェ', decision: '' } }));
+  await p.waitForTimeout(600);
+  const s1 = await stOf(p, 's1'), a = await ex(p, 'a');
+  eq([s1.decision, s1.expenseId, s1.auto, a.cardSt], ['biz', 'a', 1, 's1'], 'ひも付け');
+  return p;
+});
+
+test('自動ひも付け：私用もひも付き、家計では1回だけ数える', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-01', amount: 800, vendor: 'スーパー', status: 'private', household: '食費', payMethod: J } },
+    { s1: { source: J, date: '2026-12-01', amount: 800, desc: 'スーパー', decision: '' } }));
+  await p.waitForTimeout(600);
+  const s1 = await stOf(p, 's1');
+  eq([s1.decision, s1.expenseId, s1.household], ['private', 'a', '食費'], '私用で決まる');
+  eq(await p.evaluate(() => __t.privSts().length), 0, '明細の側は数えない');
+  await p.evaluate(() => { __t.goTab('list'); __t.setListKind('kakei'); }); await p.waitForTimeout(200);
+  eq(await p.evaluate(() => __t.kakeiFiltered().reduce((s, r) => s + r.amount, 0)), 800, '家計簿の合計は1回分');
+  return p;
+});
+
+test('自動ひも付け：金額ちがい・マイナス・締めた月・支払方法ちがいはひも付けない', async b => {
+  const p = await open(b, autoData({
+    a: { date: '2026-12-01', amount: 1000, vendor: 'A', status: 'private', payMethod: J },
+    m: { date: '2026-12-03', amount: 500, vendor: 'M', status: 'private', payMethod: J },
+    c: { date: '2026-10-05', amount: 700, vendor: 'C', status: 'private', payMethod: J },
+    k: { date: '2026-12-05', amount: 900, vendor: 'K', status: 'private', payMethod: '現金' } }, {
+    s1: { source: J, date: '2026-12-01', amount: 1080, desc: 'A', decision: '' },
+    s2: { source: J, date: '2026-12-03', amount: -500, desc: 'M', decision: '' },
+    s3: { source: J, date: '2026-10-05', amount: 700, desc: 'C', decision: '' },
+    s4: { source: J, date: '2026-12-05', amount: 900, desc: 'K', decision: '' } }, { settings: { closed: { '2026-10': { at: 1, by: 'x' } } } }));
+  await p.waitForTimeout(600);
+  for (const id of ['s1', 's2', 's3', 's4']) eq((await stOf(p, id)).decision, '', id + ' は未仕分けのまま');
+  return p;
+});
+
+test('自動ひも付け：同じ日・同じ金額の入力が2件なら決めきれないので自動にしない', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-01', amount: 300, vendor: 'X', status: 'private', payMethod: J }, c: { date: '2026-12-01', amount: 300, vendor: 'Y', status: 'private', payMethod: J } },
+    { s1: { source: J, date: '2026-12-01', amount: 300, desc: 'X', decision: '' } }));
+  await p.waitForTimeout(600);
+  eq((await stOf(p, 's1')).decision, '', '未仕分けのまま');
+  return p;
+});
+
+test('自動ひも付け：日付が近いほうに決まる・戻したら二度と自動にしない', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-01', amount: 300, vendor: 'X', status: 'private', payMethod: J }, c: { date: '2026-12-04', amount: 300, vendor: 'Y', status: 'private', payMethod: J } },
+    { s1: { source: J, date: '2026-12-01', amount: 300, desc: 'X', decision: '' } }));
+  await p.waitForTimeout(600);
+  let s1 = await stOf(p, 's1'); eq(s1.expenseId, 'a', '近いほう');
+  await p.evaluate(id => __t.stUndo(__t.st().find(x => x.id === id)), 's1'); await p.waitForTimeout(600);
+  s1 = await stOf(p, 's1'); const a = await ex(p, 'a');
+  eq([s1.decision, s1.noAuto, a.cardSt], ['', 1, undefined], '戻した');
+  await p.evaluate(() => __t.runAutoLink()); await p.waitForTimeout(400);
+  eq((await stOf(p, 's1')).decision, '', '戻した行は自動にしない');
+  return p;
+});
+
+test('自動ひも付け：最初は一覧で確かめてから（押すまでひも付けない）', async b => {
+  const p = await open(b, { expenses: { a: { date: '2026-12-01', amount: 1200, vendor: 'カフェ', status: 'private', payMethod: J } },
+    statements: { s1: { source: J, date: '2026-12-02', amount: 1200, desc: 'カフェ', decision: '' } } });
+  await p.waitForTimeout(500);
+  eq((await stOf(p, 's1')).decision, '', 'まだ');
+  await p.evaluate(() => __t.goTab('sort')); await p.waitForTimeout(300);
+  ok(await p.isVisible('#mAutoOn'), '準備のボタンが出る');
+  await p.click('#mAutoOn'); await p.waitForTimeout(800);
+  eq((await stOf(p, 's1')).expenseId, 'a', '押したらひも付く');
+  ok(!!(await p.evaluate(() => __t.sets().autoLinkOn)), '以後は自動');
   return p;
 });
 
