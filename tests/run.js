@@ -826,7 +826,7 @@ test('減価償却：少額減価償却資産は使い始めた年に⑱へ。�
   ok((await p.textContent('#yShokyaku')).includes('ノートPC FMV') && !(await p.textContent('#yShokyaku')).includes('デスク'), '償却資産申告は少額だけ');
   // 使い始めが翌年なら、その年は備品のまま
   await p.evaluate(pc => { const s = JSON.parse(localStorage.getItem('keihi-trial')); s.expenses.pc = { ...pc, useDate: '2027-01-05' }; delete s.expenses.lp; localStorage.setItem('keihi-trial', JSON.stringify(s)); }, pc);
-  await p.reload(); await p.waitForTimeout(700); await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
+  await p.reload(); await p.waitForTimeout(700); await p.evaluate(() => { __t.goTab('export'); document.querySelectorAll('details.xgrp').forEach(d => { d.open = true; }); }); await p.waitForTimeout(200);
   await p.selectOption('#yYear', '2026'); await p.dispatchEvent('#yYear', 'input'); await p.waitForTimeout(100);
   eq(await p.evaluate(() => __t.journalOf('2026').filter(j => j.dr === '減価償却費').length), 0, '2026年は償却なし');
   const bs2 = await p.$$eval('#yBs tr', l => l.map(r => r.textContent));
