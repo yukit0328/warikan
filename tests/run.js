@@ -1061,6 +1061,14 @@ test('保存した直後：私用なら「今日はあと◯円」、事業な�
   return p;
 });
 
+test('受け箱：同じメールがまた届いても明細は1行のまま。取り消した行も生き返らない', async b => {
+  const p = await open(b, { statements: { 'mail-abc': { source: J, date: '2026-12-19', amount: 500, desc: 'X', decision: 'private', mail: 'card' }, 'mail-del': { source: J, date: '2026-12-18', amount: 900, desc: 'Y', decision: '', mail: 'card', removed: true } } });
+  await p.evaluate(() => __t.applyMailInbox([{ id: 'abc', kind: 'card', card: 'JCBカード', date: '2026-12-19', amount: 500, desc: 'X' }, { id: 'del', kind: 'card', card: 'JCBカード', date: '2026-12-18', amount: 900, desc: 'Y' }])); await p.waitForTimeout(500);
+  const raw = await p.evaluate(() => JSON.parse(localStorage.getItem('keihi-trial')).statements);
+  eq([Object.keys(raw).length, raw['mail-abc'].decision, raw['mail-del'].removed], [2, 'private', true], '増えない・仕分けそのまま・取り消しのまま');
+  return p;
+});
+
 (async () => {
   const b = await chromium.launch(); let bad = 0;
   const run = tests.filter(t => !process.env.ONLY || new RegExp(process.env.ONLY).test(t.name));   // ONLY=正規表現 で絞って動かせる

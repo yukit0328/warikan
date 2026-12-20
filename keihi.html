@@ -2742,8 +2742,9 @@ async function applyMailInbox(list) {
     try {
       if (m.kind === 'order') { await addOrder(m); await store.deleteMail(m.id); continue; }
       const id = 'mail-' + String(m.id).slice(0, 30);
+      // 同じメールがまた届いても（GASと見回りの両方・送り直し）、同じ id の行があれば足さない。取り消した行（removed）も生き返らせない（26/12/21）
       const line = { source: paySourceOf(m.card), date: String(m.date || ''), amount: Math.round(Number(m.amount) || 0), desc: String(m.desc || '').slice(0, 80) };
-      if (/^\d{4}-\d{2}-\d{2}$/.test(line.date) && line.amount && !statements.some(x => x.id === id) && !statements.some(x => !x.mail && sameLine(x, line))) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(line.date) && line.amount && !allStatements.some(x => x.id === id) && !statements.some(x => !x.mail && sameLine(x, line))) {
         await store.setStatement(id, { ...line, decision: '', mail: m.kind === 'receipt' ? 'receipt' : 'card', importedAt: store.now(), by: 'おてつだいAI' });
         added++;
       }
