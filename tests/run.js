@@ -1045,6 +1045,23 @@ test('家計の枠：日々・大きい買い物・固定費・按分・ATM・�
   return p;
 });
 
+test('旅行の期間：設定の欄で入れられ、受け箱(kind=trip)からも入る・消せる。期間の私用は旅行で数える', async b => {
+  const p = await open(b, { expenses: { a: { date: '2026-12-28', amount: 4000, vendor: '出雲そば', status: 'private', household: '外食', payMethod: '現金' } } });
+  await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
+  await p.evaluate(() => { document.querySelector('#kakeiMore').open = true; });
+  await p.fill('#kkTrips', 'へんな行'); await p.click('#kkTripSave'); await p.waitForTimeout(200);
+  eq(await p.evaluate(() => (__t.sets().kakei || {}).trips), undefined, '読めない行は保存しない');
+  await p.fill('#kkTrips', '出雲大社,2026-12-27,2026-12-30,100000'); await p.click('#kkTripSave'); await p.waitForTimeout(300);
+  let c = await p.evaluate(() => __t.kakeiCalc('2026-12-29'));
+  eq(c.trips.map(t => [t.name, t.used, t.budget]), [['出雲大社', 4000, 100000]], '期間の私用は旅行');
+  await p.evaluate(() => __t.applyMailInbox([{ id: 'trip1', kind: 'trip', desc: '北海道', date: '2027-02-11', to: '2027-02-14', amount: 200000, card: '' }, { id: 'trip2', kind: 'trip', desc: '出雲大社', date: '2026-12-27', to: '2026-12-31', amount: 120000, card: '' }])); await p.waitForTimeout(500);
+  eq(await p.evaluate(() => __t.sets().kakei.trips.map(t => [t.name, t.to, t.budget])), [['出雲大社', '2026-12-31', 120000], ['北海道', '2027-02-14', 200000]], '受け箱から追加・同じ名前は置きかえ');
+  await p.evaluate(() => __t.applyMailInbox([{ id: 'trip3', kind: 'trip', desc: '北海道', date: '2027-02-11', to: '2027-02-14', amount: -1, card: '' }])); await p.waitForTimeout(500);
+  eq(await p.evaluate(() => __t.sets().kakei.trips.map(t => t.name)), ['出雲大社'], 'マイナスで消す');
+  eq(await p.evaluate(() => __t.st().length), 0, '旅行は明細にならない');
+  return p;
+});
+
 test('保存した直後：私用なら「今日はあと◯円」、事業なら出さない', async b => {
   const p = await open(b, { settings: { kakei: { daily: 5000 } } });
   const add = async (priv) => {

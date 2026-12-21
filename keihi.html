@@ -731,7 +731,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-21d';
+const VERSION = '2026-12-21e';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -2754,6 +2754,7 @@ async function applyMailInbox(list) {
     if (mailDone.has(m.id)) continue; mailDone.add(m.id);
     try {
       if (m.kind === 'order') { await addOrder(m); await store.deleteMail(m.id); continue; }
+      if (m.kind === 'trip') { await applyTripMail(m); await store.deleteMail(m.id); continue; }
       const id = 'mail-' + String(m.id).slice(0, 30);
       // 同じメールがまた届いても（GASと見回りの両方・送り直し）、同じ id の行があれば足さない。取り消した行（removed）も生き返らせない（26/12/21）
       const line = { source: paySourceOf(m.card), date: String(m.date || ''), amount: Math.round(Number(m.amount) || 0), desc: String(m.desc || '').slice(0, 80) };
@@ -3471,6 +3472,29 @@ function kakeiCalc(day = today()) {
     monthEnd: Object.fromEntries(Object.entries(month).map(([k, v]) => [k, k === 'daily' ? Math.round(v / dd * dim) : v])), trips,
     reading: expenses.filter(e => !e.deleted && e.status === 'reading').length, todo: statements.filter(x => !x.decision && !x.expenseId && x.amount > 0).length };
 }
+// 旅行の期間（settings.kakei.trips：{name, from, to, budget}）。設定の欄・しおり担当のクロちゃん（受け箱 kind=trip）から入る（26/12/21 Yuki）
+const tripsText = l => (l || []).map(t => [t.name, t.from, t.to, t.budget || 0].join(',')).join('\n');
+function parseTrips(text) {
+  const trips = [];
+  for (const [n, raw] of String(text || '').split('\n').entries()) {
+    const l = raw.trim(); if (!l) continue;
+    const [name, from, to, budget] = l.split(/[,，、]/).map(x => (x || '').trim());
+    const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if (!name || !ok(from) || !ok(to) || to < from) return { err: `${n + 1}行目が読めません（名前,2026-12-27,2026-12-30,100000 の形で）` };
+    if (trips.some(t => t.name === name.slice(0, 30))) return { err: `「${name}」が2回あります。名前は旅行ごとに変えてください` };
+    trips.push({ name: name.slice(0, 30), from, to, budget: Math.max(0, Math.round(+String(budget || 0).replace(/[^\d]/g, '') || 0)) });
+  }
+  return { trips: trips.sort((a, b) => a.from < b.from ? -1 : 1) };
+}
+// 受け箱の旅行（kind=trip：desc=名前・date=始まり・to=終わり・amount=予算。amount<0 はその名前の旅行を消す）
+async function applyTripMail(m) {
+  const name = String(m.desc || '').trim().slice(0, 30); if (!name) return;
+  const cur = (Array.isArray(kakeiSet().trips) ? kakeiSet().trips : []).filter(t => t.name !== name);
+  const neg = Math.round(+m.amount || 0) < 0;
+  if (!neg) { if (!/^\d{4}-\d{2}-\d{2}$/.test(m.date || '') || !/^\d{4}-\d{2}-\d{2}$/.test(m.to || '') || m.to < m.date) return; cur.push({ name, from: m.date, to: m.to, budget: Math.max(0, Math.round(+m.amount || 0)) }); }
+  const next = { ...settings, kakei: { ...kakeiSet(), trips: cur.sort((a, b) => a.from < b.from ? -1 : 1) } }; await store.setSettings(next); settings = next;
+  toast(neg ? `旅行「${name}」を消しました` : `旅行「${name}」（${fmtDate(m.date)}〜${fmtDate(m.to)}）を入れました`);
+}
 const KK_LABEL = { daily: '日々', big: '大きい買い物', fixed: '固定費・税金', trip: '旅行', biz: '仕事の経費' };
 function renderKakei() {
   const el = $('kakeiBox'); if (!el) return;
@@ -3487,10 +3511,18 @@ function renderKakei() {
       <h3>今月の途中（${c.day.slice(5, 7)}/${c.dd}まで）</h3>${tbl(c.month)}<p class="note">仕事の経費の目安 月${yen(K.bizMonth)}</p>
       <h3>月末の見込み</h3>${tbl(c.monthEnd)}<p class="note">日々だけ今のペースで月末まで伸ばしています。</p>
       <h3>年（${c.day.slice(0, 4)}年）</h3>${tbl(c.year)}
-      <h3>旅行</h3>${c.trips.length ? c.trips.map(t => `<p class="note">${esc(t.name)}（${fmtDate(t.from)}〜${fmtDate(t.to)}）${yen(t.used)}／予算 ${yen(t.budget || 0)}</p>`).join('') : '<p class="note">旅行の期間の入れ方は相談中です（決まるまで旅行の支払いは日々・大きい買い物に入ります）。</p>'}
+      <h3>旅行</h3>${c.trips.length ? c.trips.map(t => `<p class="note">${esc(t.name)}（${fmtDate(t.from)}〜${fmtDate(t.to)}）${yen(t.used)}／予算 ${yen(t.budget || 0)}</p>`).join('') : '<p class="note">旅行はまだありません。</p>'}
+      <label for="kkTrips">旅行の期間（1行に「名前,始まりの日,終わりの日,予算」。例 出雲大社,2026-12-27,2026-12-30,100000）</label>
+      <textarea id="kkTrips" rows="4">${esc(tripsText(c.trips))}</textarea>
+      <div class="row" style="gap:8px"><button class="sub small shrink" id="kkTripSave" type="button">旅行を保存</button></div>
+      <p class="note">期間に入る私用の支払いは、日々ではなく旅行の予算で数えます。旅のしおりを作るとき、クロちゃんが入れることもあります。</p>
       <h3>目安を変える</h3><div class="row" style="gap:8px;align-items:flex-end"><div><label for="kkDaily">1日の目安（カード・現金・PayPay）</label><input type="number" id="kkDaily" inputmode="numeric" min="0" value="${K.daily}"></div><button class="sub small shrink" id="kkSave" type="button">保存</button></div>
       <p class="note">数え方：仕事の経費・固定費（定期の支払いと、家計の分類が住居・水道光熱・通信・保険・税金・社会保険）は枠の外。家事按分のある経費は私用の分だけ家計に入ります。ATMの引出・チャージは数えません。</p>
     </details>`;
+  $('kkTripSave').onclick = async () => {
+    const r = parseTrips($('kkTrips').value); if (r.err) { toast(r.err, 6000); return; }
+    const next = { ...settings, kakei: { ...kakeiSet(), trips: r.trips } }; await store.setSettings(next); settings = next; toast(`旅行を ${r.trips.length}件 保存しました`); renderKakei();
+  };
   $('kkSave').onclick = async () => {
     const v = Math.round(+$('kkDaily').value); if (!(v > 0)) { toast('1日の目安を入れてください'); return; }
     const next = { ...settings, kakei: { ...kakeiSet(), daily: v } }; await store.setSettings(next); settings = next; toast(`1日の目安を ${yen(v)} にしました`); renderKakei();
