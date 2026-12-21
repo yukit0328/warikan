@@ -290,6 +290,7 @@ button.about{font:inherit;font-size:12px;font-weight:700;cursor:pointer}
     <p class="note" style="margin-top:0" id="endNote">お金のやりとりが終わったら「精算完了にする」を押してください。レシート写真が必要な人は、先にまとめてダウンロードしておいてください。</p>
     <button class="wide" id="settleBtn">精算完了にする</button>
     <button class="sub wide" id="zipBtn" style="margin-top:8px">レシート写真をまとめてダウンロード（ZIP）</button>
+    <button class="sub wide" id="csvBtn" style="margin-top:8px">自分の負担分を表でダウンロード（家計用CSV）</button>
     <p class="note"><a href="./" style="color:var(--accent)">ほかの割り勘を見る・新しく作る</a></p>
   </section>
 
@@ -794,6 +795,32 @@ async function zipReceipts() {
   return true;
 }
 
+// 家計用CSV：「あなたは誰？」で選んだ人の、1件ごとの負担分と立て替えた額。ほかの人の名前は書かない
+function kakeiRows(me) {
+  const order = Object.fromEntries(members.map((m, i) => [m.id, i]));
+  const head = ['旅行名', '日付', '内容', '通貨', '金額', '払った人', '何人で割ったか', '自分の負担', '自分が立て替えた額', '状態', '精算'];
+  const trip = (tripMeta?.name) || '', done = tripMeta?.status === 'settled' ? '精算完了' : '精算中';
+  const sorted = [...expenses].sort((x, y) => (x.date || '').localeCompare(y.date || '') || (x.createdAt || 0) - (y.createdAt || 0));
+  const rows = sorted.map(e => {
+    const cur = curOf(e), pend = isPending(e), parts = partsOf(e);
+    const mine = pend ? 0 : (shares(e, order)[me] || 0);
+    return [trip, e.date || '', e.title || '', cur, pend ? '' : fromMinor(e.amount, cur), e.payer === me ? '自分' : 'ほかの人', parts.length,
+      pend ? '' : fromMinor(mine, cur), pend ? '' : fromMinor(e.payer === me ? e.amount : 0, cur), pend ? '金額確認中' : '確定', done];
+  });
+  return [head, ...rows];
+}
+function downloadKakeiCsv() {
+  const me = lsGet(meKey());
+  if (!members.some(m => m.id === me)) { alert('上の「変更」から、自分の名前を選んでからダウンロードしてください。'); return; }
+  if (!expenses.length) { alert('支払いがまだありません。'); return; }
+  const q = v => { const t = String(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const csv = '\ufeff' + kakeiRows(me).map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+  const name = `kakei_${today()}.csv`;   // ファイル名に日本語を入れると「download」になる端末があるので英数字だけ（旅行名は表の1列目）
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast('家計用の表をダウンロードしました');
+}
+
 // PayPayで送る：金額をコピーしてPayPayアプリを開く（相手を選んで金額を貼り付けて送る）。送ったかどうかはアプリでは確かめない
 async function payWithPayPay(amount) {
   try { await navigator.clipboard.writeText(String(amount)); } catch {}
@@ -1115,6 +1142,7 @@ function bindForms() {
     if (!tripMeta) { alert('いまは名前を保存できません。少し待ってからもう一度お試しください。'); return; }
     await run(store.updateMeta({ name }), '名前を変えました');
   };
+  $('csvBtn').onclick = () => downloadKakeiCsv();
   $('zipBtn').onclick = async () => { $('zipBtn').disabled = true; try { await zipReceipts(); } catch (err) { console.error(err); alert('ダウンロードできませんでした。'); } $('zipBtn').disabled = false; };
 
   const saveExpense = async () => {

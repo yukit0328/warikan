@@ -161,6 +161,30 @@ test('おてつだいAIの日付の質問に「日付を直す」「このまま
   return p;
 });
 
+test('家計用CSV：選んだ人の1件ごとの負担と立て替えた額。ほかの人の名前は出さない。金額確認中は負担に入れない', async b => {
+  const D = JSON.parse(JSON.stringify(DATA));
+  D.members.c = { name: 'Cさん', order: 3, createdAt: now };
+  Object.assign(D.expenses, {
+    e2: { title: 'そば', amount: 1000, payer: 'a', participants: ['y', 'a', 'c'], date: '2026-11-09', createdAt: now, updatedAt: now },
+    e3: { title: 'おみやげ, 箱', amount: 1500, payer: 'y', participants: ['y'], date: '2026-11-09', createdAt: now + 1, updatedAt: now },
+    e4: { title: 'レシート', amount: 0, pending: true, payer: 'a', participants: ['__all__'], date: '2026-11-10', createdAt: now, updatedAt: now } });
+  const p = await open(b, '#k=' + K, { ['warikan-demo-' + K]: JSON.stringify(D), ['warikan-me-' + K]: 'y', ['warikan-guide-seen']: '1' });
+  const dlP = p.waitForEvent('download', { timeout: 5000 }).catch(e => { throw new Error('ダウンロードなし dialogs=' + JSON.stringify(p.dialogs) + ' errs=' + p.errs.join('/')); });
+  await p.evaluate(() => document.getElementById('csvBtn').click());
+  const dl = await dlP;
+  ok(/^kakei_\d{4}-\d{2}-\d{2}\.csv$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+  const csv = fs.readFileSync(await dl.path(), 'utf8');
+  ok(csv.charCodeAt(0) === 0xfeff, 'Excel用のBOM');
+  const L = csv.slice(1).trim().split('\r\n');
+  ok(L[0] === '旅行名,日付,内容,通貨,金額,払った人,何人で割ったか,自分の負担,自分が立て替えた額,状態,精算', L[0]);
+  ok(L[1] === '旅行,2026-11-08,昼食,JPY,2000,自分,3,667,2000,確定,精算中', L[1]);   // 3人で割ると端数1円はメンバー順で先の自分
+  ok(L[2] === '旅行,2026-11-09,そば,JPY,1000,ほかの人,3,334,0,確定,精算中', L[2]);
+  ok(L[3] === '旅行,2026-11-09,"おみやげ, 箱",JPY,1500,自分,1,1500,1500,確定,精算中', L[3]);
+  ok(L[4] === '旅行,2026-11-10,レシート,JPY,,ほかの人,3,,,金額確認中,精算中', L[4]);
+  ok(!csv.includes('Cさん') && !csv.includes(',A,'), 'ほかの人の名前は出さない');
+  return p;
+});
+
 (async () => {
   const b = await chromium.launch();
   let fail = 0;
