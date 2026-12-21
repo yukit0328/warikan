@@ -731,7 +731,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-21c';
+const VERSION = '2026-12-21d';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -868,6 +868,18 @@ function firestoreStore() {
     setSettings: data => fs.setDoc(ref('settings', 'main'), data),
     setLearn: data => fs.setDoc(ref('settings', 'learn'), data),
     setStatement: (id, data) => fs.setDoc(ref('statements', id), { ...data, updatedAt: fs.serverTimestamp() }),
+    // まとめて保存（数百件を400件ずつ1回で送る）。ops: [{c:'expenses'|'statements'|'recurring'|'history', id, data}]
+    batchSet: async (ops, onProg) => {
+      const ts = fs.serverTimestamp();
+      for (let i = 0; i < ops.length; i += 400) {
+        const b = fs.writeBatch(db);
+        for (const o of ops.slice(i, i + 400)) {
+          if (o.c === 'history') b.set(fs.doc(col('history')), { ...o.data, at: ts });
+          else b.set(ref(o.c, o.id), o.c === 'recurring' ? o.data : { ...o.data, updatedAt: ts });
+        }
+        await b.commit(); onProg && onProg(Math.min(i + 400, ops.length), ops.length);
+      }
+    },
     enqueueAi: data => fs.addDoc(fs.collection(db, 'keihiAiQueue'), { ...data, createdAt: fs.serverTimestamp() }),
     deleteAiResult: id => fs.deleteDoc(fs.doc(db, 'keihiAiResult', id)),
     patrolLast: async () => { const d = await fs.getDoc(fs.doc(db, 'aiStatus', 'keihi')); return d.exists() ? ms(d.data().lastRun) : null; },
@@ -907,6 +919,7 @@ function trialStore() {
     setSettings: async data => mut(s => { s.settings = data; }),
     setLearn: async data => mut(s => { s.learn = data; }),
     setStatement: async (id, data) => mut(s => { s.statements[id] = { ...data, updatedAt: Date.now() }; }),
+    batchSet: async (ops, onProg) => { mut(s => { for (const o of ops) { if (o.c === 'history') s.history.push({ ...o.data, at: Date.now() }); else s[o.c][o.id] = o.c === 'recurring' ? o.data : { ...o.data, updatedAt: Date.now() }; } }); onProg && onProg(ops.length, ops.length); },
     enqueueAi: async data => mut(s => { s.queue.push({ expenseId: data.expenseId, size: data.data.length, meta: !!data.meta }); }),
     deleteAiResult: async () => {},
     addConsult: async (id, data) => mut(s => { s.consult[id] = { ...data, at: Date.now() }; }),
@@ -4484,10 +4497,14 @@ async function repointPay(from, to) {
   if (!n) return true;
   const parts = [['経費', u.e], ['明細', u.s], ['定期の支払い', u.r], ['取り込み形式', u.v]].filter(x => x[1].length).map(([l, a]) => `${l}${a.length}件`).join('・');
   if (!confirm(`「${from}」で記録した ${parts} を「${to}」に付け替えます。経費は変更履歴に残ります。よいですか？`)) return false;
-  toast(`付け替え中…（${n}件）。終わるまでこの画面のままにしてください`, 60000);
-  for (const e of u.e) { const next = { ...e, payMethod: to }; delete next.id; await store.setExpense(e.id, clean(next)); await store.addHistory({ expenseId: e.id, action: 'edit', by: by(), note: `支払方法の付け替え：${from}→${to}`, before: snap(e), after: snap(next) }); }
-  for (const x of u.s) { const { id, updatedAt, ...b } = x; await store.setStatement(id, { ...b, source: to }); }
-  for (const x of u.r) { const { id, ...b } = x; await store.setRecurring(id, { ...b, payMethod: to }); }
+  toast(`付け替え中…（${n}件）`, 60000);
+  // 1件ずつだと数百件で数分かかるので、まとめて送る（400件ずつ・数秒）
+  const ops = [];
+  for (const e of u.e) { const next = { ...e, payMethod: to }; delete next.id; ops.push({ c: 'expenses', id: e.id, data: clean(next) }, { c: 'history', data: { expenseId: e.id, action: 'edit', by: by(), note: `支払方法の付け替え：${from}→${to}`, before: snap(e), after: snap(next) } }); }
+  for (const x of u.s) { const { id, updatedAt, ...b } = x; ops.push({ c: 'statements', id, data: { ...b, source: to } }); }
+  for (const x of u.r) { const { id, ...b } = x; ops.push({ c: 'recurring', id, data: { ...b, payMethod: to } }); }
+  try { await store.batchSet(ops, (d, t) => { if (d < t) toast(`付け替え中…（${d}/${t}）`, 60000); }); }
+  catch (err) { console.error(err); toast(`付け替えが途中で止まりました（${err?.code || err}）。もう一度押すと残りを続けます`, 8000); return false; }
   if (u.v.length) { await saveVariants(variants().map(v => v.pay === from ? { ...v, pay: to } : v)); }
   toast(`「${to}」に ${n}件 付け替えました`);
   return true;
