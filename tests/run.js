@@ -1058,6 +1058,8 @@ test('旅行の期間：設定の欄で入れられ、受け箱(kind=trip)から
   eq(await p.evaluate(() => __t.sets().kakei.trips.map(t => [t.name, t.to, t.budget])), [['出雲大社', '2026-12-31', 120000], ['北海道', '2027-02-14', 200000]], '受け箱から追加・同じ名前は置きかえ');
   await p.evaluate(() => __t.applyMailInbox([{ id: 'trip3', kind: 'trip', desc: '北海道', date: '2027-02-11', to: '2027-02-14', amount: -1, card: '' }])); await p.waitForTimeout(500);
   eq(await p.evaluate(() => __t.sets().kakei.trips.map(t => t.name)), ['出雲大社'], 'マイナスで消す');
+  await p.evaluate(() => __t.applyMailInbox([{ id: 'trip4', kind: 'card', card: '旅行', desc: '実家帰省|2027-01-11', date: '2027-01-03', amount: 150000 }])); await p.waitForTimeout(500);
+  eq(await p.evaluate(() => __t.sets().kakei.trips.map(t => [t.name, t.from, t.to, t.budget])), [['出雲大社', '2026-12-27', '2026-12-31', 120000], ['実家帰省', '2027-01-03', '2027-01-11', 150000]], 'ルールを変えない形（card=旅行）でも入る');
   eq(await p.evaluate(() => __t.st().length), 0, '旅行は明細にならない');
   return p;
 });

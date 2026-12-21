@@ -731,7 +731,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-21e';
+const VERSION = '2026-12-21f';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -2754,7 +2754,9 @@ async function applyMailInbox(list) {
     if (mailDone.has(m.id)) continue; mailDone.add(m.id);
     try {
       if (m.kind === 'order') { await addOrder(m); await store.deleteMail(m.id); continue; }
+      // 旅行の期間：kind=trip（ルールに trip がある場合）か、ルールを変えずに送れる形 kind=card・card='旅行'・desc='名前|終わりの日'（26/12/21）
       if (m.kind === 'trip') { await applyTripMail(m); await store.deleteMail(m.id); continue; }
+      if (m.card === '旅行' && String(m.desc || '').includes('|')) { const [nm, to] = String(m.desc).split('|'); await applyTripMail({ ...m, desc: nm, to: (to || '').trim() }); await store.deleteMail(m.id); continue; }
       const id = 'mail-' + String(m.id).slice(0, 30);
       // 同じメールがまた届いても（GASと見回りの両方・送り直し）、同じ id の行があれば足さない。取り消した行（removed）も生き返らせない（26/12/21）
       const line = { source: paySourceOf(m.card), date: String(m.date || ''), amount: Math.round(Number(m.amount) || 0), desc: String(m.desc || '').slice(0, 80) };
