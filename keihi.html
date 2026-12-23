@@ -446,7 +446,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div id="t-export" class="hidden">
     <section id="kakeiSec">
       <h2>家計</h2>
-      <div id="kakeiBox"></div>
+      <div id="mizuBox"></div><button class="linkbtn hidden" id="mizuMaybe" type="button" style="margin-top:8px"></button><div id="kakeiBox"></div>
     </section>
     <details class="fold xgrp" open><summary>毎月やること（月締め・精算書・MF用CSV）</summary>
     <section>
@@ -638,6 +638,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="row"><div><label>取引日</label><input type="date" id="eDate"></div><div><label>受け取った日</label><input type="date" id="eRecv"></div></div>
   <div class="row"><div><label>金額（税込・円）</label><input type="text" id="eAmount" inputmode="decimal" class="calc" autocomplete="off"></div>
     <div><label>税率</label><select id="eRate"><option value="10">10%</option><option value="8">8%（軽減）</option><option value="mixed">10%と8%が混在</option><option value="none">対象外（税なし）</option></select></div></div>
+  <div id="mizuAdd" class="hidden" style="margin-top:10px"></div>
   <div class="row" id="eMixed"><div><label>うち10%対象（税込）</label><input type="text" id="eAmt10" inputmode="decimal" class="calc" autocomplete="off"></div><div><label>うち8%対象（税込）</label><input type="text" id="eAmt8" inputmode="decimal" class="calc" autocomplete="off"></div></div>
   <label>取引先</label><input type="text" id="eVendor" maxlength="60">
   <label>登録番号（インボイス）</label><input type="text" id="eInvoice" placeholder="T1234567890123" maxlength="14">
@@ -694,7 +695,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 <div class="overlay hidden" id="kakeiPop"><div class="sheet">
   <div class="sheet-h"><h2>保存しました</h2><button class="linkbtn" data-close>閉じる</button></div>
-  <div id="kakeiPopBody"></div>
+  <div id="kakeiPopBody"></div><div id="mizuPop"></div>
   <div class="row" style="margin-top:14px"><button class="sub shrink" data-close>閉じる</button><button id="kakeiPopGo">家計を見る</button></div>
 </div></div>
 
@@ -732,7 +733,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-23d';
+const VERSION = '2026-12-23e';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -891,6 +892,8 @@ function firestoreStore() {
     enqueueConsult: data => fs.addDoc(fs.collection(db, 'keihiConsultQueue'), { ...data, createdAt: fs.serverTimestamp() }),
     deleteConsultAnswer: id => fs.deleteDoc(fs.doc(db, 'keihiConsultAnswer', id)),
     deleteMail: id => fs.deleteDoc(fs.doc(db, 'keihiMailInbox', id)),
+    gasToken: async () => { const d = await fs.getDoc(fs.doc(db, 'config', 'gas')); return d.exists() ? String(d.data().token || '') : ''; },
+    setToday: (id, data) => fs.setDoc(fs.doc(db, 'keihiToday', id), data),
     setNeedRc: data => fs.setDoc(fs.doc(db, 'keihiNeedReceipt', BOOK), { ...data, book: BOOK, updatedAt: fs.serverTimestamp() }),
     deleteSortAnswer: id => fs.deleteDoc(fs.doc(db, 'keihiSortAnswer', id)),
     deletePostAnswer: id => fs.deleteDoc(fs.doc(db, 'keihiPostAnswer', id)),
@@ -3004,7 +3007,7 @@ function openEdit(id) {
   $('ePast').checked = !!e.past; $('ePaper').checked = !!e.paperKept; $('eNoRc').checked = !!e.noReceipt; $('eNoRcWhy').value = e.noReceiptWhy || '';
   $('eExp').textContent = e.exportedAt ? `MF用CSVに出力済み（${fmtTime(e.exportedAt)}）。直したらMF側も直してください。` : '';
   $('eHist').classList.add('hidden');
-  updateEditUi(); renderEvidence(); renderConsult(); $('eAsk').value = '';
+  updateEditUi(); renderEvidence(); renderConsult(); $('eAsk').value = ''; mizuForm();
   $('editSheet').classList.remove('hidden'); $('editSheet').querySelector('.sheet').scrollTop = 0;   // 前回の位置のまま開かない
 }
 function updateEditUi() {
@@ -3485,12 +3488,15 @@ function twinSts() {
     for (const e of by.get(x.amount) || []) { const n = dayDiff(e.date, x.date); if (nearPay(e, x) && (!e.payMethod || e.payMethod === x.source) && (!x.decision || isPrivE(e))) c.push([n, x.id, e.id]); }
   }
   for (const [, sid, eid] of c.sort((a, b) => a[0] - b[0])) if (!out.has(sid) && !used.has(eid)) { out.add(sid); used.add(eid); }
+  out.eids = used;   // 明細が来ている経費（きょうの数字の書き出しで使う）
   return out;
 }
 const privPart = e => (e.deleted || isPrivE(e) || e.status === 'reading') ? 0 : Math.round(+e.amount || 0) - bizAmount(e);   // 家事按分のある経費の、私用の分（CR-09）
 const privPartHh = e => FIXED_CAT[e.category] || e.household || '';
 const splitRows = () => expenses.filter(e => privPart(e)).map(e => ({ e, d: e.date || e.receivedDate || '', n: e.vendor || e.item || '取引先未入力', a: privPart(e), h: privPartHh(e) }));
 const todoPay = (twins = twinSts()) => statements.filter(x => !x.decision && !x.expenseId && x.amount > 0 && !twins.has(x.id) && !notPay(x.desc));   // 未入力のカード払い：合う入力のない明細
+// 未仕分けで1万円以上、仕事の経費かもしれない店（Amazon・Google・ANA・海外利用分）は、決まるまで大きい買い物から引かない（26/12/23 資金繰りの仕様3章）
+const MAYBE_BIZ = /amazon|アマゾン|google|グーグル|(^|[^a-z])ana([^a-z]|$)|jcbクレジット.*利用分|海外利用/, maybeBiz = v => MAYBE_BIZ.test(String(v || '').normalize('NFKC').toLowerCase());
 function kakeiItems(twins = twinSts()) {
   const K = kakeiSet(), trips = Array.isArray(K.trips) ? K.trips : [], out = [];
   const live = new Set(expenses.filter(e => !e.deleted).map(e => e.id)), stBy = new Map(statements.filter(x => x.expenseId).map(x => [x.id, x])), stOfE = id => stBy.get(id);
@@ -3499,7 +3505,7 @@ function kakeiItems(twins = twinSts()) {
     if (!d || !amt || notPay(name)) return;
     const tagged = tag && trips.find(t => t.name === tag), fix = !tagged && (fixed || FIXED_HH.includes(hh) || isFuru(name) || fk.has(shopKey(name)));
     const tr = tagged || (fix ? null : trips.find(t => t.from && t.to && d >= t.from && d <= t.to));
-    const cls = tr ? 'trip' : fix ? 'fixed' : Math.abs(amt) >= K.bigLine ? 'big' : 'daily';   // 大きい返金を日々に戻すと、今日の枠がふくらむ
+    const cls = tr ? 'trip' : fix ? 'fixed' : Math.abs(amt) >= K.bigLine ? (src === 'todo' && maybeBiz(name) ? 'maybe' : 'big') : 'daily';   // 大きい返金を日々に戻すと、今日の枠がふくらむ
     out.push({ d, amt, name, hh, cls, trip: tr?.name || '', src });
   };
   for (const e of expenses) {
@@ -3539,13 +3545,15 @@ function kakeiCalc(day = today()) {
   const sum = (f) => items.filter(f).reduce((s, i) => s + i.amt, 0);
   const in6 = i => i.d >= addDays(day, -6) && i.d < day, isToday = i => i.d === day;
   const dailyPast6 = sum(i => i.cls === 'daily' && in6(i)), allow7 = 7 * K.daily - dailyPast6, allow = Math.min(allow7, 2 * K.daily), todayUsed = sum(i => i.cls === 'daily' && isToday(i));
-  const big90 = sum(i => i.cls === 'big' && i.d > addDays(day, -90) && i.d <= day);
+  const in90 = i => i.d > addDays(day, -90) && i.d <= day, past = (Array.isArray(K.bigPast) ? K.bigPast : []).filter(in90);   // bigPast：アプリに明細がない分の控え（日付と金額だけ。90日の計算だけに使う）
+  const big90 = sum(i => i.cls === 'big' && in90(i)) + past.reduce((s, x) => s + x.a, 0), mb = items.filter(i => i.cls === 'maybe' && in90(i));
+  const bigBack = [...items.filter(i => i.cls === 'big' && in90(i)).map(i => ({ d: addDays(i.d, 90), a: i.amt })), ...past.map(x => ({ d: addDays(x.d, 90), a: x.a }))];
   const month = {}, year = {}; for (const i of items) { if (i.d.startsWith(ym) && i.d <= day) month[i.cls] = (month[i.cls] || 0) + i.amt; if (i.d.startsWith(y) && i.d <= day) year[i.cls] = (year[i.cls] || 0) + i.amt; }
   const dim = new Date(+y, +ym.slice(5, 7), 0).getDate(), dd = +day.slice(8, 10);
   const trips = (Array.isArray(K.trips) ? K.trips : []).map(t => ({ ...t, used: sum(i => i.cls === 'trip' && i.trip === t.name) }));
   const tn = trips.find(t => t.from && t.to && day >= t.from && day <= t.to), days = tn ? Math.round((new Date(tn.to) - new Date(day)) / 864e5) + 1 : 0;
   const tripNow = tn ? { ...tn, left: (tn.budget || 0) - tn.used, days, perDay: Math.max(0, Math.floor(((tn.budget || 0) - tn.used) / days)) } : null;   // 旅行の日は旅行の残りを見せる（支払いは旅行の予算で数えるので、日々の枠を見せても減らない）
-  return { K, tripNow, day, allow, todayUsed, left: allow - todayUsed, allow7, left7: allow7 - todayUsed, fixedCand: fixedCands(items, day), last7: dailyPast6 + todayUsed, big90, bigLeft: K.big90 - big90, month, year, dim, dd,
+  return { K, bigBack, bigMaybe: { n: mb.length, a: mb.reduce((s, i) => s + i.amt, 0) }, past: [6, 5, 4, 3, 2, 1].map(n => sum(i => i.cls === 'daily' && i.d === addDays(day, -n))), tripNow, day, allow, todayUsed, left: allow - todayUsed, allow7, left7: allow7 - todayUsed, fixedCand: fixedCands(items, day), last7: dailyPast6 + todayUsed, big90, bigLeft: K.big90 - big90, month, year, dim, dd,
     monthEnd: Object.fromEntries(Object.entries(month).map(([k, v]) => [k, k === 'daily' ? Math.round(v / dd * dim) : v])), trips,
     reading: expenses.filter(e => !e.deleted && e.status === 'reading').length, todo: todo.length, todoAmt: todo.reduce((s, x) => s + x.amount, 0) };
 }
@@ -3572,7 +3580,7 @@ async function applyTripMail(m) {
   const next = { ...settings, kakei: { ...kakeiSet(), trips: cur.sort((a, b) => a.from < b.from ? -1 : 1) } }; await store.setSettings(next); settings = next;
   toast(neg ? `旅行「${name}」を消しました` : `旅行「${name}」（${fmtDate(m.date)}〜${fmtDate(m.to)}）を入れました`);
 }
-const KK_LABEL = { daily: '日々', big: '大きい買い物', fixed: '固定費・税金', trip: '旅行', biz: '仕事の経費' };
+const KK_LABEL = { daily: '日々', big: '大きい買い物', maybe: '仕事か私用か未定', fixed: '固定費・税金', trip: '旅行', biz: '仕事の経費' };
 // 今あと使える額の大きい字（旅行の日は旅行の残り）
 function kakeiHead(c) {
   const t = c.tripNow, left = t ? t.left : c.left;
@@ -3582,19 +3590,24 @@ function kakeiHead(c) {
 function renderKakei(fresh = false) {
   const el = $('kakeiBox'); if (!el) return;
   // ほかの更新が届いても、開いた「くわしく」を閉じない・書きかけを消さない（保存した直後だけ作り直す）
+  const c = kakeiCalc(), mb = c.bigMaybe;
+  mizuScene($('mizuBox'), mizuCalc(mizuData(c)));   // 絵は作り直さず、水位だけ動かす
+  $('mizuMaybe').classList.toggle('hidden', !mb.n); $('mizuMaybe').textContent = `仕事か私用か決まっていない大きい支払い ${mb.n}件・${yen(mb.a)} ›`;
   const act = document.activeElement; if (!fresh && el.contains(act) && /^(INPUT|TEXTAREA)$/.test(act.tagName)) return;
-  const wasOpen = !!$('kakeiMore')?.open, draft = fresh ? [] : ['kkTrips', 'kkDaily'].map(i => $(i)).filter(x => x && x.value !== x.defaultValue).map(x => [x.id, x.value]);
-  const c = kakeiCalc(), h = kakeiHead(c), K = c.K, pct = Math.max(0, Math.min(100, Math.round(c.last7 / (7 * K.daily) * 100)));
+  const wasOpen = !!$('kakeiMore')?.open, draft = fresh ? [] : ['kkTrips', 'kkDaily', 'kkPast'].map(i => $(i)).filter(x => x && x.value !== x.defaultValue).map(x => [x.id, x.value]);
+  const K = c.K;
   const row = (k, o) => `<tr><td>${KK_LABEL[k]}</td><td class="num">${yen(o[k] || 0)}</td></tr>`;
-  const tbl = o => `<table class="kk-tbl">${['daily', 'big', 'fixed', 'trip', 'biz'].map(k => row(k, o)).join('')}</table>`;
-  el.innerHTML = `<div class="note">${h.top}</div><div class="kk-big ${h.over ? 'kk-over' : ''}">${h.big}</div>${h.sub ? `<div class="note">${h.sub}</div>` : ''}
-    <div class="kk-bar"><i style="width:${pct}%"></i></div><div class="note">直近7日の日々 ${yen(c.last7)}／${yen(7 * K.daily)}（1日の目安 ${yen(K.daily)}）</div>
-    <div class="row" style="margin-top:8px;gap:12px;flex-wrap:wrap"><span>大きい買い物（90日）残り <b>${yen(c.bigLeft)}</b></span>${c.trips.map(t => `<span>${esc(t.name)} 残り <b>${yen((t.budget || 0) - t.used)}</b></span>`).join('')}</div>
+  const tbl = o => `<table class="kk-tbl">${['daily', 'big', ...(o.maybe ? ['maybe'] : []), 'fixed', 'trip', 'biz'].map(k => row(k, o)).join('')}</table>`;
+  el.innerHTML = `<div class="note" style="margin-top:8px">7日の枠の残り ${yen(c.left7)}（直近7日の日々 ${yen(c.last7)}／${yen(7 * K.daily)}）</div>
+    ${c.trips.length ? `<div class="row" style="margin-top:8px;gap:12px;flex-wrap:wrap">${c.trips.map(t => `<span>${esc(t.name)} 残り <b>${yen((t.budget || 0) - t.used)}</b></span>`).join('')}</div>` : ''}
     <div class="row" style="margin-top:6px;gap:12px;flex-wrap:wrap">${c.reading ? `<span class="badge reading">読み取り中 ${c.reading}件（金額はまだ）</span>` : ''}${c.todo ? `<button class="sub small shrink" id="kkTodo" type="button">未入力のカード払い ${c.todo}件・${yen(c.todoAmt)} ›</button>` : ''}</div>
     ${c.fixedCand.length ? `<div class="banner" style="margin-top:10px">毎月の支払いかもしれません。固定費にすると、日々の枠から外れます。${c.fixedCand.map((x, i) => `<div class="row" style="margin-top:6px;align-items:center"><div>${esc(x.n)} ${yen(x.amt)}<span class="note">（${x.months.join('・')}月）</span></div><button class="small shrink kk-fx" data-i="${i}" type="button">固定費にする</button><button class="sub small shrink kk-fn" data-i="${i}" type="button">ちがう</button></div>`).join('')}</div>` : ''}
     <details style="margin-top:10px" id="kakeiMore"><summary>くわしく</summary>
       <h3>日々</h3><p class="note">7日の枠＝7×1日の目安−直近6日の日々 ＝ ${yen(c.allow7)}。今日の枠は、これと 1日の目安×2（${yen(2 * K.daily)}）の小さいほう ＝ ${yen(c.allow)}。今日使った分 ${yen(c.todayUsed)}。</p>
-      <h3>大きい買い物</h3><p class="note">1万円以上で、仕事・旅行・固定費のどれでもないもの。直近90日 ${yen(c.big90)}／${yen(K.big90)}。</p>
+      <h3>大きい買い物</h3><p class="note">1万円以上で、仕事・旅行・固定費のどれでもないもの。直近90日 ${yen(c.big90)}／${yen(K.big90)}。未仕分けの Amazon・Google・ANA・海外利用分は、仕事か私用か決まるまで引きません。</p>
+      <label for="kkPast">アプリに明細がない大きい支払いの控え（1行に「日付,金額」。90日の計算だけに使います）</label>
+      <textarea id="kkPast" rows="3">${esc((K.bigPast || []).map(x => `${x.d},${x.a}`).join('\n'))}</textarea>
+      <div class="row" style="gap:8px"><button class="sub small shrink" id="kkPastSave" type="button">控えを保存</button></div>
       <h3>今月の途中（${c.day.slice(5, 7)}/${c.dd}まで）</h3>${tbl(c.month)}<p class="note">仕事の経費の目安 月${yen(K.bizMonth)}</p>
       <h3>月末の見込み</h3>${tbl(c.monthEnd)}<p class="note">日々だけ今のペースで月末まで伸ばしています。</p>
       <h3>年（${c.day.slice(0, 4)}年）</h3>${tbl(c.year)}
@@ -3617,6 +3630,16 @@ function renderKakei(fresh = false) {
     const r = parseTrips($('kkTrips').value); if (r.err) { toast(r.err, 6000); return; }
     const next = { ...settings, kakei: { ...kakeiSet(), trips: r.trips } }; await store.setSettings(next); settings = next; toast(`旅行を ${r.trips.length}件 保存しました`); renderKakei(true);
   };
+  $('kkPastSave').onclick = async () => {
+    const l = [];
+    for (const [n, raw] of $('kkPast').value.split('\n').entries()) {
+      if (!raw.trim()) continue;
+      const m = raw.normalize('NFKC').trim().match(/^(\d{4}-\d{2}-\d{2})\s*[,、]\s*(.+)$/), a = m ? +m[2].replace(/[,円\s]/g, '') : NaN;
+      if (!m || isNaN(Date.parse(m[1])) || !Number.isInteger(a) || a <= 0) { toast(`${n + 1}行目が読めません（2026-10-05,12000 の形で）`, 6000); return; }
+      l.push({ d: m[1], a });
+    }
+    await saveKakei({ bigPast: l.sort((a, b) => a.d < b.d ? -1 : 1) }); toast(`控えを ${l.length}件 保存しました`); renderKakei(true);
+  };
   $('kkSave').onclick = async () => {
     const v = Math.round(+$('kkDaily').value); if (!(v > 0)) { toast('1日の目安を入れてください'); return; }
     const next = { ...settings, kakei: { ...kakeiSet(), daily: v } }; await store.setSettings(next); settings = next; toast(`1日の目安を ${yen(v)} にしました`); renderKakei(true);
@@ -3628,8 +3651,139 @@ function kakeiPop() {
     const c = kakeiCalc(), h = kakeiHead(c);
     $('kakeiPopBody').innerHTML = c.tripNow ? `<p>${h.top}</p><p class="kk-big ${h.over ? 'kk-over' : ''}">${h.big}</p>${h.sub ? `<p>${h.sub}</p>` : ''}`
       : c.left < 0 ? `<p class="kk-big kk-over">今日の枠を ${yen(-c.left)} 超えました</p>` : `<p>今日はあと</p><p class="kk-big">${yen(c.left)}</p><p>使えます</p><p class="note">${h.sub}</p>`;
-    $('kakeiPop').classList.remove('hidden');
+    $('kakeiPop').classList.remove('hidden'); mizuStrip($('mizuPop'), mizuCalc(mizuData(c)));
   }, 600);
+}
+// 今日の水位（川＝今日あと、上流のダム＝大きい買い物、街の灯り＝明日からの6日）。26/12/23 ●事務_資金繰り
+// 使い方：const m = mizuCalc(データ, 下見の金額);  mizuScene(要素, m);  mizuStrip(要素, m);  同じ要素に何度呼んでもよい（水位が動く）
+// データ：{day:'YYYY-MM-DD', at:'11:40', daily:1日の目安, past:[6日前…昨日の日々], used:今日の日々,
+//          trips:[{name,from,to,budget,used}], big:{limit, bigLine, left, back:[{d,a}], maybe:{n,a}}}
+const mzYen = n => Math.round(n).toLocaleString('ja-JP'), mzMan = n => (Math.round(Math.abs(n) / 1000) / 10).toFixed(1) + '万';
+const mzEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const mzAdd = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const mzMd = d => +d.slice(5, 7) + '/' + +d.slice(8), mzWd = d => '日月火水木金土'[new Date(d + 'T00:00:00Z').getUTCDay()];
+function mizuCalc(D, x = 0) {
+  const U = D.daily, line = D.big.bigLine || 10000, isBig = x >= line, sum = a => a.reduce((p, q) => p + q, 0);
+  const tripOf = d => (D.trips || []).find(t => t.from && t.to && d >= t.from && d <= t.to), trip = tripOf(D.day);
+  const left0 = trip ? (trip.budget || 0) - (trip.used || 0) : 0;
+  const used = D.used + (isBig || trip ? 0 : x), week = 7 * U - sum(D.past), frame = Math.min(2 * U, week), left = frame - used;
+  const h = [...D.past, used], days = [];
+  for (let i = 1; i <= 6; i++) { const d = mzAdd(D.day, i), t = tripOf(d), v = t ? 0 : Math.max(0, Math.min(U, 7 * U - sum(h.slice(-6)))); days.push({ d, v, trip: t ? t.name : '' }); h.push(v); }
+  const dim = days.find(f => !f.trip && f.v < U * .98), base = D.big.left, bigLeft = base - (isBig && !trip ? x : 0);
+  const back = [...D.big.back].filter(b => b.d > D.day).sort((a, b) => a.d < b.d ? -1 : 1).reduce((o, b) => { const l = o.at(-1); if (l && l.d === b.d) l.a += b.a; else o.push({ ...b }); return o; }, []);
+  const near = back.filter(b => b.d <= mzAdd(D.day, 7)), cloud = near.length ? near.reduce((a, b) => b.a > a.a ? b : a) : back[0] || null;
+  let wait = '', r = base; if (isBig && !trip && base < x) for (const b of back) { r += b.a; if (r >= x) { wait = b.d; break; } }
+  let t, p, ng = false;                                            // 言葉（買ってよいか）
+  if (trip) {
+    const l = left0 - x; ng = l < 0; t = !trip.budget ? '旅行の予算はまだ入っていません' : l < 0 ? '旅行の予算を超えます' : x ? '旅行の予算に入ります' : '旅行を楽しむ日'; p = `今日は「${trip.name}」の予算で数えます。${trip.budget ? `残りは${mzYen(l)}円。` : ''}`;
+  } else if (isBig) {
+    ng = base < x; t = base >= x ? '大きい買い物の枠に入ります' : wait ? `${mzMd(wait)}まで待てば入ります` : '90日の枠に入りません'; p = `${mzYen(line)}円以上なので、上流のダムで見ます。いまの残りは${base < 0 ? '−' : ''}${mzMan(base)}円。`;
+  } else if (left < 0) { ng = true; t = x ? '今日はやめておく' : '今日はここまで'; p = `今日の枠を${mzYen(-left)}円超え${x ? 'ます' : 'ています'}。`; }
+  else if (!x && used <= U) { t = `ふだんどおりなら、あと${mzYen(Math.min(left, U - used))}円`; p = `今日の上限は${mzYen(frame)}円です。`; }
+  else if (dim) { t = x ? `買えます。ただし${mzMd(dim.d)}は${mzYen(dim.v)}円まで` : 'ふだんの1日分は使いました'; p = x ? '灯りの落ちた日に、しわ寄せが来ます。' : `ここから先は明日の分です。${mzMd(dim.d)}は${mzYen(dim.v)}円までになります。`; }
+  else if (used <= U) { t = 'ふだんどおり。どうぞ'; p = `今日の合計は${mzYen(used)}円。1日${mzYen(U)}円の中です。`; }
+  else { t = x ? '買えます。ふだんより多めです' : 'ふだんの1日分は使いました'; p = `1日${mzYen(U)}円を${mzYen(used - U)}円超え${x ? 'ます' : 'ました'}が、先週の余りで足ります。`; }
+  const pct = Math.round(used / U * 100), lamp = left < 0 ? '枠を超えました' : pct <= 80 ? '安定' : pct <= 100 ? 'ふだんの範囲' : pct <= 150 ? 'やや多め' : '使いすぎ注意';
+  return { D, x, isBig, trip, tripLeft: left0 - (trip ? x : 0), used, week, frame, left, days, bigLeft, cloud, wait, t, p, ng, pct, lamp };
+}
+const MZ_CSS = `.mz{--w:#2b8c93;--g:#ffc9a3;--ng:#ff8d7a;position:relative;overflow:hidden;border-radius:14px;color:#f1f6f3;line-height:1.5;background:#10292f}
+.mz *{box-sizing:border-box}.mz-s{position:relative;height:590px;background:linear-gradient(#2f4b66 0,#8b8295 130px,#f0bb9d 190px)}
+.mz-hill{position:absolute;left:0;top:30px;width:100%;height:300px}.mz-lake{position:absolute;left:0;top:62px;width:58%;height:96px;background:#3a4748;clip-path:polygon(0 0,100% 0,94% 100%,0 100%)}
+.mz-lake i{position:absolute;inset:auto 0 0 0;background:linear-gradient(#5cc0bd,#2b8c93);transition:height 1.1s cubic-bezier(.3,.8,.3,1)}
+.mz-dam{position:absolute;left:calc(58% - 24px);top:54px;width:56px;height:104px;background:linear-gradient(90deg,#cfc8c0 45%,#a39d99 45%);clip-path:polygon(18% 0,48% 0,100% 100%,0 100%)}
+.mz-big{position:absolute;z-index:2;left:16px;top:70px;line-height:1.25;text-shadow:0 1px 6px #0a2a30}.mz-big span{font-size:14px;font-weight:700;display:block}.mz-big b{font-size:26px;font-weight:800;white-space:nowrap}
+.mz-cloud{position:absolute;z-index:2;right:12px;top:26px;width:112px;text-align:center;font-size:13px;font-weight:700;line-height:1.35}.mz-cloud svg{width:70px;display:block;margin:auto}
+.mz-city{position:absolute;left:0;top:164px;width:100%;height:160px}.mz-city .L{transition:opacity 1.1s}
+.mz-days{display:grid;grid-template-columns:repeat(6,1fr);align-items:center;text-align:center;background:#21363f;font-size:12px;line-height:1.35;height:46px}.mz-s .mz-days{position:absolute;top:324px;left:0;right:0}
+.mz-days b{display:block;font-size:13px}.mz-days i{font-style:normal}.mz-days span{white-space:nowrap;overflow:hidden}.mz-days .lo{color:var(--ng)}
+.mz-basin{position:absolute;top:370px;left:0;right:0;bottom:0;background:linear-gradient(#4b5a5c,#33413f 60%,#242e2d)}
+.mz-water{position:absolute;left:0;right:0;bottom:0;transition:height 1.1s cubic-bezier(.3,.8,.3,1);background:linear-gradient(#3fa3a5,var(--w) 18%,#0f4550)}
+.mz-water svg{position:absolute;top:-9px;left:0;width:200%;height:10px;animation:mzw 9s linear infinite}@keyframes mzw{to{transform:translateX(-50%)}}
+.mz-mark{position:absolute;left:52%;right:0;border-top:1.5px dashed #ffffffb0;transition:bottom .6s}.mz-mark span{position:absolute;right:12px;bottom:3px;white-space:nowrap;font-size:12px;text-shadow:0 1px 4px #123}
+.mz-num{position:absolute;z-index:2;left:16px;right:16px;bottom:14px;text-shadow:0 2px 12px #0a2a30}.mz-num .l{font-size:15px;font-weight:700}.mz-num .n{font-size:54px;font-weight:800;line-height:1.05;white-space:nowrap}.mz-num small{font-size:.4em}.mz-num p{margin:4px 0 0;font-size:14px}
+.mz-strip{display:grid;grid-template-columns:74px minmax(0,1fr)}.mz-tank{position:relative;background:#33413f;min-height:118px;overflow:hidden}.mz-say{padding:12px 14px;font-size:14px}.mz-say b{display:block;font-size:17px;line-height:1.4}.mz-say .a{font-size:14px;color:#a9c4c2}
+.mz.ng .mz-say b{color:var(--ng)}.mz-strip .mz-days{grid-column:1/-1}
+@media(max-width:430px){.mz-s .mz-days i{display:none}.mz-s .mz-days{font-size:11px}.mz-big b{font-size:22px}}
+@media(prefers-reduced-motion:reduce){.mz *{animation:none!important;transition:none!important}}`;
+const mzWave = '<svg viewBox="0 0 1200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12V6Q75 0 150 6T300 6T450 6T600 6T750 6T900 6T1050 6T1200 6V12Z" fill="#3fa3a5"/></svg>';
+const mzCss = () => { if (!document.getElementById('mzCss')) { const s = document.createElement('style'); s.id = 'mzCss'; s.textContent = MZ_CSS; document.head.append(s); } };
+const mzDays = m => m.days.map(f => `<span class="${!f.trip && f.v < m.D.daily * .6 ? 'lo' : ''}"><b>${mzMd(f.d)}<i> ${mzWd(f.d)}</i></b>${f.trip ? mzEsc(f.trip.slice(0, 4)) : mzYen(f.v)}</span>`).join('');
+const mzLevel = m => m.trip ? (m.trip.budget ? Math.max(0, Math.min(1, m.tripLeft / m.trip.budget)) : 0) : m.frame > 0 ? Math.max(0, Math.min(1, m.left / m.frame)) : 0;
+function mzCity() {
+  const H = [190, 140, 212, 156, 200, 122], X = [8, 112, 206, 310, 408, 506], W = [84, 78, 86, 80, 82, 80]; let s = '';
+  H.forEach((h, i) => { const x = X[i], w = W[i], y = 230 - h; s += `<path d="M${x} 230V${y}${i % 2 ? `h${w}` : `h${w * .3}v-12h${w * .4}v12h${w * .3}`}V230Z" fill="#2a4350"/><path d="M${x + w * .72} 230V${y}h${w * .28}V230Z" fill="#1d333e"/><g class="L">`;
+    for (let r = 0; r < Math.floor((h - 24) / 20); r++) for (let c = 0; c < 3; c++) if ((r * 7 + c * 5 + i * 3) % 6) s += `<rect x="${x + w * (.1 + c * .2)}" y="${y + 14 + r * 20}" width="${w * .12}" height="10" fill="#ffd9ae"/>`; s += '</g>'; });
+  return s;
+}
+// 出力タブ：1枚の絵
+function mizuScene(el, m) {
+  mzCss(); const q = s => el.querySelector(s);
+  if (!q('.mz-s')) el.innerHTML = `<div class="mz"><div class="mz-s"><svg class="mz-hill" viewBox="0 0 600 340" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60L90 10L190 70L300 24L420 96L520 58L600 104V340H0Z" fill="#6d6b82"/><path d="M0 146H380Q470 128 600 150V340H0Z" fill="#8d7c8c"/></svg>
+<div class="mz-lake"><i></i></div><div class="mz-dam"></div><div class="mz-big"><span>大きい買い物</span><b></b></div>
+<div class="mz-cloud"><svg viewBox="0 0 76 44" aria-hidden="true"><path d="M16 42a13 13 0 0 1-2-26a17 17 0 0 1 32-6a15 15 0 0 1 16 32Z" fill="#f6ebe4"/></svg><span></span></div>
+<svg class="mz-city" viewBox="0 0 600 230" preserveAspectRatio="none" aria-hidden="true">${mzCity()}</svg><div class="mz-days"></div>
+<div class="mz-basin"><div class="mz-water">${mzWave}</div><div class="mz-mark"><span>ふだんどおりなら、ここまで</span></div><div class="mz-num"><div class="l"></div><div class="n"></div><p></p></div></div></div></div>`;
+  const b = m.bigLeft, over = m.trip ? m.tripLeft < 0 : m.left < 0, n = m.trip ? (m.trip.budget ? m.tripLeft : m.trip.used || 0) : m.left, mk = m.frame - m.D.daily;
+  q('.mz-lake i').style.height = Math.max(0, Math.min(100, b / m.D.big.limit * 100)) + '%'; q('.mz-big b').textContent = b < 0 ? '−' + mzMan(b) + '円' : 'あと' + mzMan(b) + '円'; q('.mz-big b').style.color = b < 0 ? 'var(--ng)' : '';
+  q('.mz-cloud').style.visibility = m.cloud ? '' : 'hidden'; if (m.cloud) q('.mz-cloud span').textContent = `${mzMd(m.cloud.d)}に+${mzMan(m.cloud.a)}円`;
+  el.querySelectorAll('.mz-city .L').forEach((g, i) => { const f = m.days[i]; g.style.opacity = f.trip ? .75 : Math.max(.04, (f.v / m.D.daily) ** 1.6); });
+  q('.mz-days').innerHTML = mzDays(m); q('.mz-water').style.height = mzLevel(m) * 100 + '%';
+  q('.mz-mark').style.display = !m.trip && mk > 0 && m.left >= 0 ? '' : 'none'; q('.mz-mark').style.bottom = Math.min(100, mk / m.frame * 100) + '%'; q('.mz-mark span').style.display = mk / m.frame < .48 ? 'none' : '';   // 線が低いときは数字に重なるので、文字は出さない
+  q('.mz-num .l').textContent = m.trip ? (m.trip.budget ? m.trip.name + (over ? 'の予算を超えました' : 'の残り') : m.trip.name + 'で使った分') : over ? '今日の枠を超えました' : '今日あと';
+  q('.mz-num .n').innerHTML = mzYen(Math.abs(n)) + '<small>円</small>'; q('.mz-num p').textContent = m.t;
+  q('.mz').setAttribute('role', 'img'); q('.mz').setAttribute('aria-label', `${q('.mz-num .l').textContent} ${mzYen(Math.abs(n))}円。大きい買い物 ${q('.mz-big b').textContent}`);
+}
+// 「＋」の金額欄の下：小さい水槽と、買ってよいかの一言（入力欄は持たない）
+function mizuStrip(el, m) {
+  mzCss(); const q = s => el.querySelector(s);
+  if (!q('.mz-strip')) el.innerHTML = `<div class="mz"><div class="mz-strip" aria-live="polite"><div class="mz-tank"><div class="mz-water">${mzWave}</div></div><div class="mz-say"><b></b><span class="a"></span><div class="p"></div></div><div class="mz-days"></div></div></div>`;
+  const lv = m.isBig && !m.trip ? Math.max(0, Math.min(1, m.bigLeft / m.D.big.limit)) : mzLevel(m), l = m.isBig && !m.trip ? m.bigLeft : m.trip ? m.tripLeft : m.left;
+  q('.mz-water').style.height = lv * 100 + '%'; q('.mz').classList.toggle('ng', m.ng); q('.mz-say b').textContent = m.t;
+  q('.mz-say .a').textContent = m.trip && !m.trip.budget ? '' : `${m.x ? 'これを払うと、' : ''}${m.isBig && !m.trip ? 'ダムは' : m.trip ? m.trip.name : '今日'} ${l < 0 ? '−' : 'あと'}${m.isBig && !m.trip ? mzMan(l) : mzYen(Math.abs(l))}円`;
+  q('.mz-say .p').textContent = m.p; q('.mz-days').innerHTML = mzDays(m); q('.mz-days').style.display = m.isBig || m.trip ? 'none' : '';
+}
+// 上の部品と、アプリの計算（kakeiCalc）をつなぐ
+const mizuData = c => ({ day: c.day, daily: c.K.daily, used: c.todayUsed, past: c.past, trips: c.trips, big: { limit: c.K.big90, bigLine: c.K.bigLine, left: c.bigLeft, back: c.bigBack, maybe: c.bigMaybe } });
+let mizuKeep = null;   // 1文字打つたびに全部を数え直さないよう、帳簿が変わるまで取っておく
+function mizuBase() {
+  const k = [expenses, statements, settings, today()];
+  if (!mizuKeep || mizuKeep.k.some((x, i) => x !== k[i])) mizuKeep = { k, D: mizuData(kakeiCalc()) };
+  return mizuKeep.D;
+}
+// 「＋」の金額欄の下の帯：新しく入れるときで、取引日が今日のときだけ。仕事の経費と決めたとき・固定費（枠の外）のときは出さない
+function mizuForm() {
+  const el = $('mizuAdd'), e = curExp(), pv = $('ePriv').checked, vendor = val('eVendor');
+  const out = pv && (FIXED_HH.includes($('eHh').value) || isFuru(vendor) || (vendor && fixedKeys().includes(shopKey(vendor)))) && !$('eTrip').value;
+  const show = !!e && e === newExp && e.status !== 'reading' && val('eDate') === today() && (pv || !$('eCat').value) && !out;
+  el.classList.toggle('hidden', !show); if (!show) return;
+  const am = num('eAmount'); if (am === null && val('eAmount')) return;   // 計算式を打っている途中は、前の水位のまま
+  const share = pv ? num('eShare') : null, x = Math.max(0, share !== null ? Math.min(share, am || 0) : am || 0);
+  let D = mizuBase(); const t = pv && $('eTrip').value && D.trips.find(v => v.name === $('eTrip').value);
+  if (t) D = { ...D, trips: [{ ...t, from: D.day, to: D.day }] };
+  mizuStrip(el, mizuCalc(D, x));
+}
+['eAmount', 'eDate', 'ePriv', 'eCat', 'eHh', 'eTrip', 'eShare', 'eVendor'].forEach(i => ['input', 'change'].forEach(v => $(i).addEventListener(v, mizuForm)));
+$('mizuMaybe').onclick = () => openSort('todo');
+// きょうの数字の書き出し（通知・ウィジェットの GAS が読む。26/12/23 資金繰りの仕様4章）。店の名前は固定費の名前だけ。
+// 置き場の id はカード見張りの合言葉から作る（合言葉は書かない）。ルールがまだ・合言葉が読めないときは何もしない
+function todayOut(day = today()) {
+  const tw = twinSts(), c = kakeiCalc(day), items = kakeiItems(tw), linked = linkedIds(), jcb = paySourceOf('JCBカード'), by = {};
+  for (const i of items) if (i.cls === 'daily' && i.d > addDays(day, -7) && i.d <= day) by[i.d] = (by[i.d] || 0) + i.amt;
+  return { v: 1, day, daily: c.K.daily, bigLine: c.K.bigLine, by, big: { limit: c.K.big90, left: c.bigLeft, back: c.bigBack.filter(b => b.d > day).sort((a, b) => a.d < b.d ? -1 : 1) }, maybe: c.bigMaybe,
+    trips: c.trips.filter(t => t.to >= day).map(t => ({ name: t.name, from: t.from, to: t.to, budget: t.budget || 0, used: t.used })), fixed: (c.K.fixed || []).map(x => x.n),
+    ids: allStatements.filter(x => x.mail && x.date > addDays(day, -8) && String(x.id).startsWith('mail-')).map(x => x.id.slice(5)).sort(),
+    open: expenses.filter(e => !e.deleted && e.status !== 'reading' && !e.fromStatement && e.amount > 0 && e.date > addDays(day, -4) && e.date <= day && (!e.payMethod || e.payMethod === jcb) && !linked.has(e.id) && !tw.eids.has(e.id)).map(e => ({ d: e.date, a: e.amount })) };
+}
+let todayTimer = 0, todayLast = '', todayId = '', todayNo = false;
+function todaySoon() {
+  if (!loaded || todayNo || !store.setToday) return;
+  clearTimeout(todayTimer); todayTimer = setTimeout(async () => {
+    try {
+      const o = todayOut(), j = JSON.stringify(o); if (j === todayLast) return;
+      if (!todayId) { const t = await store.gasToken(); if (!t) { todayNo = true; return; } todayId = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t + '|today')))].map(b => b.toString(16).padStart(2, '0')).join(''); }
+      await store.setToday(todayId, { ...o, at: new Date().toISOString() }); todayLast = j;
+    } catch (err) { todayNo = err?.code === 'permission-denied'; console.warn('today', err?.code || err); }
+  }, 3000);
 }
 $('kakeiPopGo').onclick = () => { $('kakeiPop').classList.add('hidden'); goTab('export'); };
 
@@ -4713,7 +4867,7 @@ function start() {
     expenses = st.expenses; evidence = st.evidence; recurring = st.recurring; allStatements = st.statements || []; statements = allStatements.filter(x => !x.removed && !(!x.decision && x.mail && String(x.id).startsWith('mail-trip')));   /* 古い版の画面が旅行の知らせを明細にしてしまった行は出さない */ learn = st.learn || {}; consult = st.consult || [];
     settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
     render();
-    loaded = true; readyOk(); needRcSoon(); applyAiResults(); applyConsultAnswers(); applyMailInbox(); applySortAnswers(); runLinks(); runAutoLink();
+    loaded = true; readyOk(); needRcSoon(); applyAiResults(); applyConsultAnswers(); applyMailInbox(); applySortAnswers(); runLinks(); runAutoLink(); todaySoon();
     if (tab === 'export') { renderKakei(); renderClose(); }
     if (first) { first = false; restoreView(); runRecurring(); upFlush(); checkPatrol(); setInterval(checkPatrol, 10 * 60e3); store.sweepQueues?.().catch(err => console.warn('sweep', err?.code || err)); }
   });
