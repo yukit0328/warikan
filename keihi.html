@@ -732,7 +732,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-23c';
+const VERSION = '2026-12-23d';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -3442,7 +3442,7 @@ function receiptMatch(st, linked) {
 // 26/12/23：今日の枠は「1日の目安×2」が上限（Yuki。使わない日が続いても、1日で使いすぎないため）。固定費は旅行より先に見る（枠の外という決まりに合わせる）。
 // ふるさと納税は固定費・税金（Yuki 12/19）。前払いは経費の「旅行の予算で数える」（e.trip）で旅行に入れる。立て替えは自分の負担額（e.myShare）だけ数える
 const FURUSATO = /ふるさと(納税|チョイス)|楽天ふるさと|さとふる|サトフル|ふるなび/, isFuru = v => FURUSATO.test(String(v || '').normalize('NFKC'));
-const fixedKeys = () => (Array.isArray(kakeiSet().fixed) ? kakeiSet().fixed : []).map(x => x.k);
+const fixedKeys = () => (Array.isArray(kakeiSet().fixed) ? kakeiSet().fixed : []).map(x => shopKey(x.n || x.k));
 const privAmt = e => Number.isFinite(e.myShare) ? Math.min(e.myShare, e.amount || 0) : e.amount || 0;   // 家計で数える額
 const KAKEI_DEF = { daily: 9800, big90: 800000, bigLine: 10000, bizMonth: 200000, cardMonth: 660000 };
 const kakeiSet = () => ({ ...KAKEI_DEF, ...((settings.kakei && typeof settings.kakei === 'object') ? settings.kakei : {}) });
@@ -3453,7 +3453,13 @@ const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t
 // まだひも付いていないカード明細と入力した支払いのうち、同じ支払いとみなせる組（金額が同じ・3日以内・支払方法が同じか空）。1行と1件を1回だけ組にし、日付が近い組から決める。
 // ひも付け（書き込み）はせず、数えるときに2回数えないためだけに使う。「戻す」で外した行（noAuto）は別の支払いとして数える
 // 日付が2〜3日ずれているときは、お店の名前も見る（同じ金額の別の店を取り違えないため。26/12/23）。名前がなければ見ない
-const nameKey = v => String(v || '').normalize('NFKC').toLowerCase().replace(/株式会社|有限会社|合同会社/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+const nameKey = v => String(v || '').normalize('NFKC').toLowerCase().replace(/株式会社|有限会社|合同会社/g, '')
+  .replace(/[ァィゥェォッャュョヮ]/g, c => 'アイウエオツヤユヨワ'['ァィゥェォッャュョヮ'.indexOf(c)]).replace(/[^\p{L}\p{N}]/gu, '');   // カード明細は小さい字が大きい字になる（ネツトフリツクス）
+// 毎月の支払いでよくある店の、書き方の違いをまとめる表（当たれば1つの名前として見る）
+const SHOP_ALIAS = [['netflix', /netflix|ネツトフリツクス/], ['spotify', /spotify|スポテイフアイ/], ['youtube', /youtube|ユーチユーブ/], ['google', /google|グーグル/], ['apple', /applecom|アツプルコム/],
+  ['ガス', /(東京|トウキヨウ|大阪|オオサカ|東邦|トウホウ|京葉|ケイヨウ)(ガス|カス)|ガス(料金|リヨウキン|代)/], ['電気', /電力|デンリヨク|tepco|でんき|デンキ料|電気料/], ['水道', /水道|スイドウ/], ['携帯', /ドコモ|docomo|ソフトバンク|softbank|kddi|楽天モバイル|ラクテンモバイル|ワイモバイル|ahamo|povo|linemo/], ['nhk', /nhk|日本放送協会/]];
+const shopAlias = v => { const k = nameKey(v); return SHOP_ALIAS.find(([, re]) => re.test(k))?.[0] || ''; };
+const shopKey = v => shopAlias(v) || nameKey(v);
 function sameShop(e, st) {
   const a = nameKey(e.vendor || e.item), b = nameKey(st.desc); if (!a || !b) return true;
   const [s, l] = a.length <= b.length ? [a, b] : [b, a]; if (s.length < 3) return l.includes(s);
@@ -3491,10 +3497,10 @@ function kakeiItems(twins = twinSts()) {
   const fk = new Set(fixedKeys());
   const priv = (d, amt, name, hh, fixed, src, tag) => {
     if (!d || !amt || notPay(name)) return;
-    const tagged = tag && trips.find(t => t.name === tag), fix = !tagged && (fixed || FIXED_HH.includes(hh) || isFuru(name) || fk.has(nameKey(name)));
+    const tagged = tag && trips.find(t => t.name === tag), fix = !tagged && (fixed || FIXED_HH.includes(hh) || isFuru(name) || fk.has(shopKey(name)));
     const tr = tagged || (fix ? null : trips.find(t => t.from && t.to && d >= t.from && d <= t.to));
     const cls = tr ? 'trip' : fix ? 'fixed' : Math.abs(amt) >= K.bigLine ? 'big' : 'daily';   // 大きい返金を日々に戻すと、今日の枠がふくらむ
-    out.push({ d, amt, name, cls, trip: tr?.name || '', src });
+    out.push({ d, amt, name, hh, cls, trip: tr?.name || '', src });
   };
   for (const e of expenses) {
     if (e.deleted || e.status === 'reading' || !e.amount) continue;
@@ -3511,14 +3517,18 @@ function kakeiItems(twins = twinSts()) {
   }
   return out;
 }
-// 毎月の支払いかもしれないもの：日々のうち、同じ店で月1回・2か月以上続き・金額がほぼ同じ（1.15倍まで）・日が5日以内のずれ。「固定費にする」で settings.kakei.fixed に覚える
+// 毎月の支払いかもしれないもの：日々と大きい買い物のうち、同じ店で月1回・2か月以上続き・金額がほぼ同じ（1.15倍まで）・日が5日以内のずれ（月末と月初はとなりとみなす）。
+// 電気・ガス・動画など（SHOP_ALIAS）は使った量や為替で変わるので2倍まで・10日まで。食事や日用品は外す。「固定費にする」で settings.kakei.fixed に覚える
+const NOT_FIXED_HH = ['食費', '外食', '日用品', '交際'], EAT = /やよい軒|食堂|軒$|カフエ|珈琲|コーヒー|ラーメン|レストラン|居酒屋|寿司|弁当|スーパー|ストア|マート|イレブン|ローソン/;
 function fixedCands(items, day) {
   const no = new Set((kakeiSet().fixedNo || [])), g = new Map();
-  for (const i of items) if (i.cls === 'daily' && i.amt > 0 && i.d > addDays(day, -100) && i.d <= day) { const k = nameKey(i.name); if (k.length > 1 && !no.has(k) && i.name !== '取引先未入力') (g.get(k) || g.set(k, []).get(k)).push(i); }
+  for (const i of items) if ((i.cls === 'daily' || i.cls === 'big') && i.amt > 0 && i.d > addDays(day, -100) && i.d <= day && i.name !== '取引先未入力') { const k = shopKey(i.name); if (k.length > 1 && !no.has(k)) (g.get(k) || g.set(k, []).get(k)).push(i); }
   const mon = d => +d.slice(0, 4) * 12 + +d.slice(5, 7), out = [];
   for (const [k, l] of g) {
     l.sort((a, b) => a.d.localeCompare(b.d)); if (l.length < 2 || l.some((x, n) => n && mon(x.d) !== mon(l[n - 1].d) + 1)) continue;
-    const am = l.map(x => x.amt), dd = l.map(x => +x.d.slice(8)); if (Math.max(...am) > Math.min(...am) * 1.15 || Math.max(...dd) - Math.min(...dd) > 5) continue;
+    const known = !!shopAlias(l[0].name); if (!known && l.some(x => NOT_FIXED_HH.includes(x.hh) || EAT.test(nameKey(x.name)))) continue;
+    const am = l.map(x => x.amt), gap = l.slice(1).map((x, n) => { const v = Math.abs(+x.d.slice(8) - +l[n].d.slice(8)); return Math.min(v, 30 - Math.min(v, 30)); });
+    if (Math.max(...am) > Math.min(...am) * (known ? 2 : 1.15) || Math.max(...gap) > (known ? 10 : 5)) continue;
     out.push({ k, n: l.at(-1).name, amt: l.at(-1).amt, months: l.map(x => +x.d.slice(5, 7)) });
   }
   return out.slice(0, 5);
@@ -3637,12 +3647,20 @@ function autoCands(st, linked) {
 }
 function autoPairs() {
   const linked = linkedIds(), used = new Set(), out = [], dup = dupReceipts(), rows = statements.filter(x => !dup.has(x.id));
-  for (const st of [...rows].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)))) {
+  // 経費の側だけに印（cardSt）が残っている組は、相手がわかっているので先に付け直す（同じ金額の別の行があっても迷わない）
+  for (const e of expenses) {
+    if (!e.cardSt || e.deleted || e.fromStatement || e.status === 'reading' || linked.has(e.id) || isClosed(e.date)) continue;
+    const st = statements.find(x => x.id === e.cardSt);
+    if (!st || st.decision || st.expenseId || st.noAuto || st.amount !== e.amount || isClosed(st.date) || out.some(p => p[0].id === st.id)) continue;
+    used.add(e.id); out.push([st, e]);
+  }
+  const fixed = new Set(out.map(p => p[0].id));
+  for (const st of rows.filter(x => !fixed.has(x.id)).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)))) {
     const c = autoCands(st, linked).filter(e => !used.has(e.id)); if (!c.length) continue;
     const best = Math.min(...c.map(e => dayDiff(e.date, st.date))), top = c.filter(e => dayDiff(e.date, st.date) === best);
     if (top.length !== 1) continue;   // 同じ日の同じ金額が2件など：自動にしない（Yukiが選ぶ）
     // 同じ経費をほかの明細の行も取り合うなら、日付が近いほうが勝つ。同じ近さなら自動にしない
-    const e = top[0], rivals = rows.filter(o => o.id !== st.id && autoCands(o, linked).some(x => x.id === e.id) && dayDiff(e.date, o.date) <= best);
+    const e = top[0], rivals = rows.filter(o => o.id !== st.id && !fixed.has(o.id) && autoCands(o, linked).some(x => x.id === e.id) && dayDiff(e.date, o.date) <= best);
     if (rivals.length) continue;
     used.add(e.id); out.push([st, e]);
   }
