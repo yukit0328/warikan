@@ -1035,7 +1035,7 @@ test('家計の枠：日々・大きい買い物・固定費・按分・ATM・�
       old: { source: J, date: '2026-12-10', amount: 2000, desc: 'むかし', decision: 'private' } } });
   const c = await p.evaluate(() => __t.kakeiCalc('2026-12-21'));
   // 日々：直近6日(12/15〜12/20)はスーパー3000だけ。今日はコンビニ700＋カフェ1500（ひも付きは1回）
-  eq([c.allow, c.todayUsed, c.left], [70000 - 3000, 2200, 70000 - 3000 - 2200], '日々の枠');
+  eq([c.allow7, c.left7, c.allow, c.todayUsed, c.left], [67000, 64800, 20000, 2200, 17800], '7日の枠と、上限つきの今日の枠');
   eq(c.big90, 50000, '大きい買い物');
   eq([c.month.fixed, c.month.biz], [8000 + 3000, 3000], '固定費（電気＋通信の私用の分）と仕事の分');
   eq(c.todo, 1, '未入力のカード払い');
@@ -1132,6 +1132,35 @@ test('自動ひも付け：2〜3日ずれていて店の名前が違えば、同
   await p.waitForTimeout(800);
   eq([(await stOf(p, 's1')).expenseId, (await stOf(p, 's2')).expenseId, (await stOf(p, 's3')).expenseId], [undefined, 'd', 'f'], 'ひも付け');
   eq(await p.evaluate(() => __t.kakeiCalc('2026-12-12').last7), 1800, '別の店なので2回分');
+  return p;
+});
+test('家計の枠：今日の枠は7日の枠と目安×2の小さいほう。固定費は旅行より先、ふるさと納税は枠の外', async b => {
+  const p = await open(b, { settings: { kakei: { daily: 9800, trips: [{ name: '出雲', from: '2026-12-27', to: '2026-12-30', budget: 100000 }] } }, expenses: {
+    a: { date: '2026-12-20', amount: 60000 / 8, vendor: 'A', status: 'private', payMethod: '現金' }, b: { date: '2026-12-21', amount: 9000, vendor: 'B', status: 'private', payMethod: '現金' }, c: { date: '2026-12-22', amount: 9900, vendor: 'C', status: 'private', payMethod: '現金' }, d: { date: '2026-12-19', amount: 9900, vendor: 'D', status: 'private', payMethod: '現金' }, e: { date: '2026-12-18', amount: 9900, vendor: 'E', status: 'private', payMethod: '現金' }, f: { date: '2026-12-18', amount: 9900, vendor: 'F', status: 'private', payMethod: '現金' },
+    h: { date: '2026-12-28', amount: 90000, vendor: '家賃', status: 'private', household: '住居', payMethod: '現金' }, s: { date: '2026-12-23', amount: 30000, vendor: 'さとふる', status: 'private', payMethod: '現金' } } });
+  const c = await p.evaluate(() => __t.kakeiCalc('2026-12-23'));
+  eq([c.allow7, c.allow, c.big90, c.month.fixed], [68600 - 56100, 12500, 0, 30000], '少ないほう・ふるさと納税');
+  eq(await p.evaluate(() => [__t.kakeiCalc('2026-12-30').trips[0].used, __t.kakeiCalc('2026-12-30').allow]), [0, 19600], '家賃は旅行に入れない・上限');
+  return p;
+});
+test('旅行の前払いと立て替え：画面で選ぶと、期間の外でも旅行で、自分の負担額だけ数える', async b => {
+  const p = await open(b, { settings: { payMethods: '現金,はい,事業主借\nJCBカード,はい,事業主借', kakei: { trips: [{ name: '北海道', from: '2027-02-11', to: '2027-02-14', budget: 200000 }] } }, expenses: { a: { date: '2026-12-19', amount: 184560, vendor: 'ANA', status: 'private', payMethod: J } }, statements: { s1: { source: J, date: '2026-12-19', amount: 184560, desc: 'ANA', decision: 'private' } } });
+  await p.evaluate(() => __t.openEdit('a')); await p.waitForTimeout(200);
+  await p.selectOption('#eTrip', '北海道'); await p.fill('#eShare', '999999'); await p.click('#eSaveDraft'); await p.waitForTimeout(300);
+  eq((await ex(p, 'a')).trip, undefined, '金額より大きい負担額は保存しない');
+  await p.fill('#eShare', '46140'); await p.click('#eSaveDraft'); await p.waitForTimeout(400);
+  const a = await ex(p, 'a'); eq([a.trip, a.myShare, a.amount], ['北海道', 46140, 184560], '保存');
+  const c = await p.evaluate(() => __t.kakeiCalc('2026-12-23')); eq([c.trips[0].used, c.big90], [46140, 0], '旅行だけ');
+  eq(await p.evaluate(() => [__t.kakeiFiltered(), __t.kakeiFiltered(true)].map(l => l.reduce((s, r) => s + r.amount, 0))), [46140, 184560], '家計簿は負担額・まとめては払った額');
+  return p;
+});
+test('毎月の支払いの候補：同じ店・ほぼ同じ金額が続けば聞き、固定費にすると日々から外れる', async b => {
+  const d = (m, day) => { const t = new Date(); t.setDate(1); t.setMonth(t.getMonth() + m); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`; };
+  const p = await open(b, { statements: { g1: { source: J, date: d(-1, 1), amount: 8000, desc: 'ｼﾞﾑ', decision: 'private' }, g2: { source: J, date: d(0, 1), amount: 8200, desc: 'ジム', decision: '' }, c1: { source: J, date: d(-1, 1), amount: 500, desc: 'カフェ', decision: 'private' }, c2: { source: J, date: d(0, 1), amount: 900, desc: 'カフェ', decision: 'private' } } });
+  await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
+  eq(await p.locator('.kk-fx').count(), 1, '候補はジムだけ'); await p.click('.kk-fx'); await p.waitForTimeout(400);
+  eq([await p.evaluate(() => __t.sets().kakei.fixed), await p.locator('.kk-fx').count()], [[{ k: 'ジム', n: 'ジム' }], 0], '覚える');
+  eq(await p.evaluate(() => __t.kakeiItems().filter(i => i.cls === 'fixed').length), 2, '2か月とも固定費');
   return p;
 });
 test('家計の画面：開いて書いている途中に更新が来ても、閉じない・消えない', async b => {
