@@ -1062,6 +1062,86 @@ test('旅行の期間：設定の欄で入れられ、受け箱(kind=trip)から
   return p;
 });
 
+// ----- 読み直しで見つけた数えまちがい（26/12/23）-----
+test('家計の枠：入力とカード明細がまだひも付いていなくても、同じ支払いは1回だけ数える', async b => {
+  const p = await open(b, { settings: { kakei: { daily: 10000 } }, expenses: {
+    a: { date: '2026-12-21', amount: 1500, vendor: 'カフェ', status: 'private', household: '外食', payMethod: J },
+    x: { date: '2026-12-21', amount: 300, vendor: '自販機', status: 'private', payMethod: J }, y: { date: '2026-12-21', amount: 300, vendor: '自販機', status: 'private', payMethod: J },
+    z: { date: '2026-12-21', amount: 4000, vendor: '書店', status: 'draft', ratio: 100, payMethod: J },
+    n: { date: '2026-12-21', amount: 600, vendor: 'パン', status: 'private', payMethod: J } }, statements: {
+    s1: { source: J, date: '2026-12-21', amount: 1500, desc: 'カフェ', decision: '' },
+    s2: { source: J, date: '2026-12-21', amount: 300, desc: 'A', decision: '' }, s3: { source: J, date: '2026-12-21', amount: 300, desc: 'A', decision: '' }, s4: { source: J, date: '2026-12-21', amount: 300, desc: 'A', decision: '' },
+    s5: { source: J, date: '2026-12-21', amount: 4000, desc: '書店', decision: '' },
+    s6: { source: J, date: '2026-12-21', amount: 600, desc: 'パン', decision: '', noAuto: 1 } } });
+  const c = await p.evaluate(() => __t.kakeiCalc('2026-12-21'));
+  eq(c.todayUsed, 1500 + 900 + 1200, 'カフェ1回・自販機は明細の3回分・別と決めたパンは2回');
+  eq([c.month.biz, c.todo, c.todoAmt], [4000, 2, 900], '事業も1回・未入力は合う入力のない行だけ');
+  return p;
+});
+test('家計の枠：ひも付いた経費を消してもカードの支払いは残る・大きい返金は日々に戻さない・半角のチャージは数えない', async b => {
+  const p = await open(b, { settings: { kakei: { daily: 10000 } }, expenses: { a: { date: '2026-12-21', amount: 1000, vendor: 'x', status: 'private', deleted: true, cardSt: 's1' } }, statements: {
+    s1: { source: J, date: '2026-12-21', amount: 1000, desc: 'x', decision: 'private', expenseId: 'a' },
+    r: { source: J, date: '2026-12-21', amount: -30000, desc: '返品', decision: 'private' }, g: { source: J, date: '2026-12-20', amount: 30000, desc: '家電', decision: 'private' },
+    t: { source: J, date: '2026-12-21', amount: 5000, desc: 'PayPayﾁｬｰｼﾞ', decision: '' }, m: { source: J, date: '2026-12-21', amount: 700, desc: 'ATMOS', decision: '' } } });
+  const c = await p.evaluate(() => __t.kakeiCalc('2026-12-21'));
+  eq([c.todayUsed, c.big90, c.todo], [1700, 0, 1], '日々・大きい買い物・未入力');
+  return p;
+});
+test('家計簿：家事按分の私用の分も合計に入る（CR-09）', async b => {
+  const p = await open(b, { expenses: { t: { date: '2026-12-21', amount: 6000, vendor: '携帯', status: 'draft', category: '通信費', ratio: 50, payMethod: J }, a: { date: '2026-12-21', amount: 800, vendor: 'スーパー', status: 'private', household: '食費', payMethod: J } } });
+  await p.evaluate(() => { __t.goTab('list'); __t.setListKind('kakei'); }); await p.waitForTimeout(200);
+  eq(await p.evaluate(() => __t.kakeiFiltered().map(r => [r.name, r.amount, r.hh]).sort((a, b) => b[1] - a[1])), [['携帯', 3000, '通信'], ['スーパー', 800, '食費']], '按分の残り');
+  eq(await p.evaluate(() => __t.kakeiFiltered(true).reduce((s, r) => s + r.amount, 0)), 6800, 'まとめてでは二重にしない');
+  await p.click('#list .exp[data-k="h"]'); await p.waitForTimeout(200); ok(await p.isVisible('#editSheet'), '押すと経費が開く');
+  return p;
+});
+test('旅行中：今日の枠ではなく旅行の残りを見せる', async b => {
+  const p = await open(b, { settings: { kakei: { trips: [{ name: '出雲大社', from: '2026-12-27', to: '2026-12-30', budget: 100000 }] } }, expenses: { a: { date: '2026-12-28', amount: 10000, vendor: 'そば', status: 'private', payMethod: '現金' } } });
+  eq(await p.evaluate(() => { const t = __t.kakeiCalc('2026-12-28').tripNow; return [t.name, t.left, t.days, t.perDay]; }), ['出雲大社', 90000, 3, 30000], '残り・あと3日・1日あたり');
+  eq(await p.evaluate(() => __t.kakeiCalc('2026-12-31').tripNow), null, '旅行のあとは出さない');
+  return p;
+});
+test('明細を手で「私用」にしたとき、合う私用の入力があればひも付ける', async b => {
+  const p = await open(b, { expenses: { a: { date: '2026-12-01', amount: 800, vendor: 'スーパー', status: 'private', payMethod: J } }, statements: { s1: { source: J, date: '2026-12-02', amount: 800, desc: 'スーパー', decision: '' } } });
+  await p.evaluate(() => __t.stDecide(__t.st()[0], 'private', '食費')); await p.waitForTimeout(500);
+  const s1 = await stOf(p, 's1'), a = await ex(p, 'a');
+  eq([s1.expenseId, s1.household, a.cardSt, a.household, s1.auto], ['a', '食費', 's1', '食費', undefined], 'ひも付く');
+  return p;
+});
+test('ひも付け：前に途中で切れて片方だけ印が残っていても、やり直してひも付く。旅行の知らせが化けた行は明細に出さない', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-01', amount: 800, vendor: 'スーパー', status: 'private', payMethod: J, cardSt: 's1' } }, { s1: { source: J, date: '2026-12-01', amount: 800, desc: 'スーパー', decision: '' }, 'mail-trip-0123': { source: 'メール', date: '2026-12-27', amount: 100000, desc: '出雲大社', decision: '', mail: 'card' } }));
+  await p.waitForTimeout(600);
+  eq([(await stOf(p, 's1')).expenseId, await p.evaluate(() => __t.st().length)], ['a', 1], 'やり直す・旅行の行は出ない');
+  return p;
+});
+test('家計の枠：メールの領収書とカードの行が同じ支払いなら1回だけ。領収書の行がひも付けのじゃまをしない', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-21', amount: 900, vendor: '書店', status: 'draft', ratio: 100, payMethod: J } }, {
+    c1: { source: J, date: '2026-12-21', amount: 900, desc: 'シヨテン', decision: '', mail: 'card' }, r1: { source: 'メール', date: '2026-12-21', amount: 900, desc: '書店', decision: '', mail: 'receipt' },
+    c2: { source: J, date: '2026-12-20', amount: 2000, desc: 'X', decision: '', mail: 'card' }, r2: { source: 'メール', date: '2026-12-21', amount: 2000, desc: 'X', decision: '', mail: 'receipt' },
+    r3: { source: 'メール', date: '2026-12-21', amount: 500, desc: 'カードの行がない領収書', decision: '', mail: 'receipt' } }));
+  await p.waitForTimeout(600);
+  const c = await p.evaluate(() => __t.kakeiCalc('2026-12-21'));
+  eq([c.last7, c.month.biz, c.todo], [2500, 900, 2], '日々・事業・未入力');
+  eq([(await stOf(p, 'c1')).expenseId, (await stOf(p, 'r1')).expenseId], ['a', undefined], 'カードの行にひも付く');
+  ok(await p.evaluate(() => __t.suggestOf(__t.st().find(x => x.id === 'r2'), __t.linkedIds()).why.includes('同じ支払いのカード明細')), '仕分けで知らせる');
+  return p;
+});
+test('自動ひも付け：2〜3日ずれていて店の名前が違えば、同じ金額でもひも付けない（1日までなら付ける）', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-08', amount: 900, vendor: 'さくら食堂', status: 'private', payMethod: J }, d: { date: '2026-12-01', amount: 700, vendor: 'スターバックス', status: 'private', payMethod: J }, f: { date: '2026-11-20', amount: 600, vendor: 'パン屋', status: 'private', payMethod: J } }, {
+    s1: { source: J, date: '2026-12-11', amount: 900, desc: 'タイムズ駐車場', decision: '' }, s2: { source: J, date: '2026-12-04', amount: 700, desc: 'ｽﾀｰﾊﾞｯｸｽ ｺｰﾋｰ', decision: '' }, s3: { source: J, date: '2026-11-21', amount: 600, desc: 'BAKERY', decision: '' } }));
+  await p.waitForTimeout(800);
+  eq([(await stOf(p, 's1')).expenseId, (await stOf(p, 's2')).expenseId, (await stOf(p, 's3')).expenseId], [undefined, 'd', 'f'], 'ひも付け');
+  eq(await p.evaluate(() => __t.kakeiCalc('2026-12-12').last7), 1800, '別の店なので2回分');
+  return p;
+});
+test('家計の画面：開いて書いている途中に更新が来ても、閉じない・消えない', async b => {
+  const p = await open(b, {});
+  await p.evaluate(() => { __t.goTab('export'); document.querySelector('#kakeiMore').open = true; }); await p.fill('#kkTrips', '書きかけ');
+  await p.evaluate(() => __t.renderKakei());
+  eq(await p.evaluate(() => [document.querySelector('#kakeiMore').open, document.querySelector('#kkTrips').value]), [true, '書きかけ'], 'そのまま');
+  return p;
+});
+
 test('保存した直後：私用なら「今日はあと◯円」、事業なら出さない', async b => {
   const p = await open(b, { settings: { kakei: { daily: 5000 } } });
   const add = async (priv) => {
@@ -1100,7 +1180,8 @@ test('支払方法：設定の欄で行を消してまとめたら、消した�
 
 (async () => {
   const b = await chromium.launch(); let bad = 0;
-  const run = tests.filter(t => !process.env.ONLY || new RegExp(process.env.ONLY).test(t.name));   // ONLY=正規表現 で絞って動かせる
+  const [sh, of] = (process.env.SHARD || '1/1').split('/').map(Number);   // SHARD=1/4 のように分けて、同時に動かせる
+  const run = tests.filter(t => !process.env.ONLY || new RegExp(process.env.ONLY).test(t.name)).filter((_, i) => i % of === sh - 1);   // ONLY=正規表現 で絞って動かせる
   for (const t of run) {
     let p;
     try { p = await t.fn(b); if (p.errs.length) throw new Error('ページのエラー: ' + p.errs.join(' | ')); console.log('ok  ', t.name); }
