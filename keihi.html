@@ -731,7 +731,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-21e';
+const VERSION = '2026-12-23a';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -1239,6 +1239,7 @@ function kakeiFiltered(all = false, todoOnly = false) {
   const pay = $('fPay').value, hh = all || todoOnly ? '' : $('fHh').value;
   const rows = todoOnly ? todoRows() : [...(all ? todoRows() : []),
     ...expenses.filter(e => !e.deleted && (all || isPrivE(e))).map(e => ({ m: expMeta(e), id: e.id, kind: 'e', biz: !isPrivE(e), date: e.date || '', name: e.vendor || e.item || '取引先未入力', amount: e.amount || 0, pay: e.payMethod || '', hh: isPrivE(e) ? e.household || '' : e.category || '科目未選択', text: [e.vendor, e.item, e.memo, e.tags, e.purpose].join(' ') })),
+    ...(all ? [] : splitRows().map(r => ({ m: expMeta(r.e), id: r.e.id, kind: 'h', date: r.d, name: r.n, amount: r.a, pay: r.e.payMethod || '', hh: r.h, text: [r.e.vendor, r.e.item, r.e.memo, r.e.tags].join(' ') }))),   // 家事按分の私用の分（CR-09）。「まとめて」では経費の行に入っている
     ...privSts().map(x => ({ m: stMeta(x), id: x.id, kind: 's', date: x.date || '', name: x.desc || '', amount: x.amount || 0, pay: x.source || '', hh: x.household || '', text: x.desc || '' }))];
   return rows.filter(r => (!from || r.date >= from) && (!to || r.date <= to) && (min === '' || r.amount >= +min) && (max === '' || r.amount <= +max)
     && (!txt || r.text.toLowerCase().includes(txt)) && (!pay || r.pay === pay) && (!hh || (hh === '__none' ? !r.hh : r.hh === hh)) && chipOk(r.m))
@@ -1265,9 +1266,9 @@ function renderKakeiList(mode = 'kakei') {
   if (!list.length) { $('list').innerHTML = `<p class="empty">${todoOnly ? '未仕分けのカード明細はありません。' : all ? '条件に合う支払いはありません。' : '条件に合う私用の支払いはありません。'}</p>`; return; }
   const kindBadge = r => r.kind === 't' ? '<span class="badge reading">未仕分け</span> ' : all ? (r.biz ? '<span class="badge done">事業</span> ' : '<span class="badge gray">私用</span> ') : '';
   $('list').innerHTML = list.map(r => `<div class="exp" data-k="${r.kind}" data-id="${esc(r.id)}" data-d="${esc(r.date)}"><div class="exp-h"><span class="exp-t">${esc(r.name)}</span><span class="exp-a">${yen(r.amount)}</span></div>
-    <div class="exp-m">${fmtDate(r.date)}・${esc(r.hh || '分類なし')}・${esc(r.pay || '支払方法なし')}</div><div>${kindBadge(r)}<span class="badge gray">${r.kind === 'e' ? 'レシート' : 'カード明細'}</span></div></div>`).join('');
+    <div class="exp-m">${fmtDate(r.date)}・${esc(r.hh || '分類なし')}・${esc(r.pay || '支払方法なし')}</div><div>${kindBadge(r)}<span class="badge gray">${r.kind === 'e' ? 'レシート' : r.kind === 'h' ? '按分の私用の分' : 'カード明細'}</span></div></div>`).join('');
   // 未仕分けの行は、その1行だけを仕分け画面に出す
-  $('list').querySelectorAll('.exp').forEach(el => el.onclick = () => el.dataset.k === 'e' ? openEdit(el.dataset.id) : el.dataset.k === 't' ? openSortOne(el.dataset.id) : openProfile('kakei', el.dataset.d));
+  $('list').querySelectorAll('.exp').forEach(el => el.onclick = () => 'eh'.includes(el.dataset.k) ? openEdit(el.dataset.id) : el.dataset.k === 't' ? openSortOne(el.dataset.id) : openProfile('kakei', el.dataset.d));
   addBulkBtn(list.filter(r => r.kind === 'e').map(r => expenses.find(e => e.id === r.id)).filter(e => e && anyBulkOk(e)));
 }
 // お試しモードには見回りが来ないので、申請中をまとめて「承認済み」にできる（月締め・CSVの確認用）
@@ -1559,6 +1560,7 @@ function kakeiPosts() {
   const days = {};
   for (const x of privSts()) (days[x.date] ||= []).push({ n: x.desc, a: x.amount, h: x.household });
   for (const e of expenses.filter(e => !e.deleted && e.status === 'private')) (days[e.date || ''] ||= []).push({ n: e.vendor || e.item || '取引先未入力', a: e.amount || 0, h: e.household });
+  for (const r of splitRows()) (days[r.d] ||= []).push(r);
   return Object.entries(days).map(([d, l]) => ({ d, html: postOf('kakei', fmtDate(d), `${fmtDate(d)} の私用 <b>${l.length}件 ${yen(l.reduce((s, x) => s + x.a, 0))}</b>`, `<div class="mini">${l.slice(0, 3).map(x => `${esc(x.n)} ${yen(x.a)}${x.h ? `（${esc(x.h)}）` : ''}`).join('<br>')}${l.length > 3 ? `<br>ほか ${l.length - 3}件` : ''}</div><button class="linkbtn shrink" style="margin-top:4px">詳細を見る</button>`, 'day:' + d) }));
 }
 function wirePosts(root) {
@@ -1618,7 +1620,7 @@ function renderHome() {
 const CAL_ST = [['todo', '未仕分け', '#8a96a3'], ['draft', '未申請', '#bd5146'], ['applied', '承認待ち', '#2f5f9e'], ['reject', '差し戻し', '#c48a1a'], ['done', '承認済', '#1c7c54'], ['priv', '私用', '#b08bc9']];
 let calKind = 'all', calYm = '', calDay = '', calSt = '';
 function calItems() {
-  const out = [];
+  const out = [], tw = twinSts();
   for (const e of expenses) {
     if (e.deleted) continue;
     const d = e.date || e.receivedDate || ''; if (!d) continue;
@@ -1626,7 +1628,7 @@ function calItems() {
     out.push({ d, st, amt: Math.round(+e.amount || 0), name: e.vendor || e.item || (e.status === 'reading' ? 'AI読み取り中' : '取引先未入力'), eid: e.id, reading: e.status === 'reading' });
   }
   for (const x of statements) {
-    if (!x.date || (x.decision && x.decision !== 'private') || pairedPrivSt(x)) continue;   // 経費にした明細・私用の経費とひも付いた明細は経費の側で数える
+    if (!x.date || (x.decision && x.decision !== 'private') || pairedPrivSt(x) || (x.decision && tw.has(x.id))) continue;   // 経費にした明細・私用の経費とひも付いた明細は経費の側で数える
     out.push({ d: x.date, st: x.decision === 'private' ? 'priv' : 'todo', amt: Math.round(+x.amount || 0), name: x.desc || '明細', sid: x.id });
   }
   return out.filter(i => calKind === 'all' || (calKind === 'priv' ? i.st === 'priv' : i.st !== 'priv' && i.st !== 'todo'));
@@ -1674,7 +1676,7 @@ function renderProfile() {
     body = l.length ? `<section>${l.slice(0, 200).map(expCard).join('')}</section>` : '<section><p class="empty">まだありません。</p></section>';
   } else if (c === 'kakei') {
     const rows = [...privSts().map(x => ({ d: x.date, n: x.desc, a: x.amount, h: x.household || '分類なし' })),
-      ...expenses.filter(e => !e.deleted && e.status === 'private').map(e => ({ d: e.date || '', n: e.vendor || e.item || '取引先未入力', a: e.amount || 0, h: e.household || '分類なし' }))];
+      ...expenses.filter(e => !e.deleted && e.status === 'private').map(e => ({ d: e.date || '', n: e.vendor || e.item || '取引先未入力', a: e.amount || 0, h: e.household || '分類なし' })), ...splitRows().map(r => ({ ...r, h: r.h || '分類なし' }))];
     const months = {}; for (const r of rows) if (!profileDay || r.d === profileDay) (months[profileDay || r.d.slice(0, 7)] ||= []).push(r);
     stat = `私用 ${rows.length}件・${yen(rows.reduce((s, r) => s + r.a, 0))}`;
     body = Object.keys(months).sort().reverse().map(m => {
@@ -3434,15 +3436,31 @@ const KAKEI_DEF = { daily: 9800, big90: 800000, bigLine: 10000, bizMonth: 200000
 const kakeiSet = () => ({ ...KAKEI_DEF, ...((settings.kakei && typeof settings.kakei === 'object') ? settings.kakei : {}) });
 const FIXED_HH = ['住居', '水道光熱', '通信', '保険', '税金', '社会保険', '税金・社会保険'];
 const FIXED_CAT = { 通信費: '通信', 水道光熱費: '水道光熱', 地代家賃: '住居', 損害保険料: '保険', 租税公課: '税金' };
-const NOT_PAY = /ATM|ＡＴＭ|引出|引き出し|チャージ/i;
+const NOT_PAY_RE = /(^|[^A-Z])ATM([^A-Z]|$)|引出(?!物)|引き出し(?!物)|チャージ/i, notPay = v => NOT_PAY_RE.test(String(v || '').normalize('NFKC'));   // 半角カナ・全角も見る。「ATMOS」のような店の名前は当てない
 const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
-function kakeiItems() {
+// まだひも付いていないカード明細と入力した支払いのうち、同じ支払いとみなせる組（金額が同じ・3日以内・支払方法が同じか空）。1行と1件を1回だけ組にし、日付が近い組から決める。
+// ひも付け（書き込み）はせず、数えるときに2回数えないためだけに使う。「戻す」で外した行（noAuto）は別の支払いとして数える
+function twinSts() {
+  const live = new Map(expenses.filter(e => !e.deleted).map(e => [e.id, e])), linked = new Set(statements.filter(x => x.expenseId && live.has(x.expenseId)).map(x => x.expenseId)), by = new Map(), c = [], used = new Set(), out = new Set();
+  for (const e of live.values()) if (e.amount > 0 && e.date && e.status !== 'reading' && !e.fromStatement && !linked.has(e.id)) (by.get(e.amount) || by.set(e.amount, []).get(e.amount)).push(e);
+  for (const x of statements) {
+    if (x.decision === 'biz' || x.noAuto || !x.date || live.has(x.expenseId)) continue;
+    for (const e of by.get(x.amount) || []) { const n = dayDiff(e.date, x.date); if (n <= 3 && (!e.payMethod || e.payMethod === x.source) && (!x.decision || isPrivE(e))) c.push([n, x.id, e.id]); }
+  }
+  for (const [, sid, eid] of c.sort((a, b) => a[0] - b[0])) if (!out.has(sid) && !used.has(eid)) { out.add(sid); used.add(eid); }
+  return out;
+}
+const privPart = e => (e.deleted || isPrivE(e) || e.status === 'reading') ? 0 : Math.round(+e.amount || 0) - bizAmount(e);   // 家事按分のある経費の、私用の分（CR-09）
+const privPartHh = e => FIXED_CAT[e.category] || e.household || '';
+const splitRows = () => expenses.filter(e => privPart(e)).map(e => ({ e, d: e.date || e.receivedDate || '', n: e.vendor || e.item || '取引先未入力', a: privPart(e), h: privPartHh(e) }));
+const todoPay = (twins = twinSts()) => statements.filter(x => !x.decision && !x.expenseId && x.amount > 0 && !twins.has(x.id) && !notPay(x.desc));   // 未入力のカード払い：合う入力のない明細
+function kakeiItems(twins = twinSts()) {
   const K = kakeiSet(), trips = Array.isArray(K.trips) ? K.trips : [], out = [];
-  const stOfE = id => statements.find(x => x.id === id && x.expenseId);
+  const live = new Set(expenses.filter(e => !e.deleted).map(e => e.id)), stBy = new Map(statements.filter(x => x.expenseId).map(x => [x.id, x])), stOfE = id => stBy.get(id);
   const priv = (d, amt, name, hh, fixed, src) => {
-    if (!d || !amt || NOT_PAY.test(name || '')) return;
+    if (!d || !amt || notPay(name)) return;
     const tr = trips.find(t => t.from && t.to && d >= t.from && d <= t.to);
-    const cls = tr ? 'trip' : fixed || FIXED_HH.includes(hh) ? 'fixed' : amt >= K.bigLine ? 'big' : 'daily';
+    const cls = tr ? 'trip' : fixed || FIXED_HH.includes(hh) ? 'fixed' : Math.abs(amt) >= K.bigLine ? 'big' : 'daily';   // 大きい返金を日々に戻すと、今日の枠がふくらむ
     out.push({ d, amt, name, cls, trip: tr?.name || '', src });
   };
   for (const e of expenses) {
@@ -3451,16 +3469,17 @@ function kakeiItems() {
     if (isPrivE(e)) { priv(d, amt, name, e.household || '', !!e.recurringId, 'e'); continue; }
     const biz = Math.round(amt * ratioOf(e) / 100);
     if (biz) out.push({ d, amt: biz, name, cls: 'biz', src: 'e' });
-    if (amt - biz) priv(d, amt - biz, name, FIXED_CAT[e.category] || e.household || '', !!e.recurringId || !!FIXED_CAT[e.category], 'e');   // 家事按分の私用の分
+    if (amt - biz) priv(d, amt - biz, name, privPartHh(e), !!e.recurringId || !!FIXED_CAT[e.category], 'e');   // 家事按分の私用の分
   }
   for (const x of statements) {
-    if (x.expenseId || x.decision === 'biz') continue;   // 経費の側で数える
+    if ((x.expenseId && live.has(x.expenseId)) || twins.has(x.id)) continue;   // 経費の側で数える
+    if (x.decision === 'biz') { const amt = Math.round(+x.amount || 0); if (x.date && amt) out.push({ d: x.date, amt, name: x.desc || '明細', cls: 'biz', src: 's' }); continue; }   // 経費のほうが消えていても、カードの支払いは残す
     priv(x.date, Math.round(+x.amount || 0), x.desc || '明細', x.household || '', false, x.decision === 'private' ? 's' : 'todo');
   }
   return out;
 }
 function kakeiCalc(day = today()) {
-  const K = kakeiSet(), items = kakeiItems(), ym = day.slice(0, 7), y = day.slice(0, 4);
+  const K = kakeiSet(), twins = twinSts(), items = kakeiItems(twins), todo = todoPay(twins), ym = day.slice(0, 7), y = day.slice(0, 4);
   const sum = (f) => items.filter(f).reduce((s, i) => s + i.amt, 0);
   const in6 = i => i.d >= addDays(day, -6) && i.d < day, isToday = i => i.d === day;
   const dailyPast6 = sum(i => i.cls === 'daily' && in6(i)), allow = 7 * K.daily - dailyPast6, todayUsed = sum(i => i.cls === 'daily' && isToday(i));
@@ -3468,9 +3487,11 @@ function kakeiCalc(day = today()) {
   const month = {}, year = {}; for (const i of items) { if (i.d.startsWith(ym) && i.d <= day) month[i.cls] = (month[i.cls] || 0) + i.amt; if (i.d.startsWith(y) && i.d <= day) year[i.cls] = (year[i.cls] || 0) + i.amt; }
   const dim = new Date(+y, +ym.slice(5, 7), 0).getDate(), dd = +day.slice(8, 10);
   const trips = (Array.isArray(K.trips) ? K.trips : []).map(t => ({ ...t, used: sum(i => i.cls === 'trip' && i.trip === t.name) }));
-  return { K, day, allow, todayUsed, left: allow - todayUsed, last7: dailyPast6 + todayUsed, big90, bigLeft: K.big90 - big90, month, year, dim, dd,
+  const tn = trips.find(t => t.from && t.to && day >= t.from && day <= t.to), days = tn ? Math.round((new Date(tn.to) - new Date(day)) / 864e5) + 1 : 0;
+  const tripNow = tn ? { ...tn, left: (tn.budget || 0) - tn.used, days, perDay: Math.max(0, Math.floor(((tn.budget || 0) - tn.used) / days)) } : null;   // 旅行の日は旅行の残りを見せる（支払いは旅行の予算で数えるので、日々の枠を見せても減らない）
+  return { K, tripNow, day, allow, todayUsed, left: allow - todayUsed, last7: dailyPast6 + todayUsed, big90, bigLeft: K.big90 - big90, month, year, dim, dd,
     monthEnd: Object.fromEntries(Object.entries(month).map(([k, v]) => [k, k === 'daily' ? Math.round(v / dd * dim) : v])), trips,
-    reading: expenses.filter(e => !e.deleted && e.status === 'reading').length, todo: statements.filter(x => !x.decision && !x.expenseId && x.amount > 0).length };
+    reading: expenses.filter(e => !e.deleted && e.status === 'reading').length, todo: todo.length, todoAmt: todo.reduce((s, x) => s + x.amount, 0) };
 }
 // 旅行の期間（settings.kakei.trips：{name, from, to, budget}）。設定の欄・しおり担当のクロちゃん（受け箱 kind=trip）から入る（26/12/21 Yuki）
 const tripsText = l => (l || []).map(t => [t.name, t.from, t.to, t.budget || 0].join(',')).join('\n');
@@ -3496,15 +3517,24 @@ async function applyTripMail(m) {
   toast(neg ? `旅行「${name}」を消しました` : `旅行「${name}」（${fmtDate(m.date)}〜${fmtDate(m.to)}）を入れました`);
 }
 const KK_LABEL = { daily: '日々', big: '大きい買い物', fixed: '固定費・税金', trip: '旅行', biz: '仕事の経費' };
-function renderKakei() {
+// 今あと使える額の大きい字（旅行の日は旅行の残り）
+function kakeiHead(c) {
+  const t = c.tripNow, left = t ? t.left : c.left;
+  if (t && !t.budget) return { top: `${esc(t.name)}で使った分`, big: yen(t.used), over: false, sub: '予算はまだ入っていません' };
+  return { top: t ? `${esc(t.name)}の残り` : '今日あと', big: left < 0 ? `${yen(-left)} 超えました` : yen(left), over: left < 0, sub: t && left >= 0 ? `あと${t.days}日・1日あたり ${yen(t.perDay)}` : '' };
+}
+function renderKakei(fresh = false) {
   const el = $('kakeiBox'); if (!el) return;
-  const c = kakeiCalc(), K = c.K, pct = Math.max(0, Math.min(100, Math.round(c.last7 / (7 * K.daily) * 100)));
+  // ほかの更新が届いても、開いた「くわしく」を閉じない・書きかけを消さない（保存した直後だけ作り直す）
+  const act = document.activeElement; if (!fresh && el.contains(act) && /^(INPUT|TEXTAREA)$/.test(act.tagName)) return;
+  const wasOpen = !!$('kakeiMore')?.open, draft = fresh ? [] : ['kkTrips', 'kkDaily'].map(i => $(i)).filter(x => x && x.value !== x.defaultValue).map(x => [x.id, x.value]);
+  const c = kakeiCalc(), h = kakeiHead(c), K = c.K, pct = Math.max(0, Math.min(100, Math.round(c.last7 / (7 * K.daily) * 100)));
   const row = (k, o) => `<tr><td>${KK_LABEL[k]}</td><td class="num">${yen(o[k] || 0)}</td></tr>`;
   const tbl = o => `<table class="kk-tbl">${['daily', 'big', 'fixed', 'trip', 'biz'].map(k => row(k, o)).join('')}</table>`;
-  el.innerHTML = `<div class="note">今日あと</div><div class="kk-big ${c.left < 0 ? 'kk-over' : ''}">${c.left < 0 ? `${yen(-c.left)} 超えました` : yen(c.left)}</div>
+  el.innerHTML = `<div class="note">${h.top}</div><div class="kk-big ${h.over ? 'kk-over' : ''}">${h.big}</div>${h.sub ? `<div class="note">${h.sub}</div>` : ''}
     <div class="kk-bar"><i style="width:${pct}%"></i></div><div class="note">直近7日の日々 ${yen(c.last7)}／${yen(7 * K.daily)}（1日の目安 ${yen(K.daily)}）</div>
     <div class="row" style="margin-top:8px;gap:12px;flex-wrap:wrap"><span>大きい買い物（90日）残り <b>${yen(c.bigLeft)}</b></span>${c.trips.map(t => `<span>${esc(t.name)} 残り <b>${yen((t.budget || 0) - t.used)}</b></span>`).join('')}</div>
-    <div class="row" style="margin-top:6px;gap:12px;flex-wrap:wrap">${c.reading ? `<span class="badge reading">読み取り中 ${c.reading}件（金額はまだ）</span>` : ''}${c.todo ? `<span class="badge gray">未入力のカード払い ${c.todo}件</span>` : ''}</div>
+    <div class="row" style="margin-top:6px;gap:12px;flex-wrap:wrap">${c.reading ? `<span class="badge reading">読み取り中 ${c.reading}件（金額はまだ）</span>` : ''}${c.todo ? `<button class="sub small shrink" id="kkTodo" type="button">未入力のカード払い ${c.todo}件・${yen(c.todoAmt)} ›</button>` : ''}</div>
     <details style="margin-top:10px" id="kakeiMore"><summary>くわしく</summary>
       <h3>日々</h3><p class="note">今日の枠＝7×1日の目安−直近6日の日々 ＝ ${yen(c.allow)}。今日使った分 ${yen(c.todayUsed)}。</p>
       <h3>大きい買い物</h3><p class="note">1万円以上で、仕事・旅行・固定費のどれでもないもの。直近90日 ${yen(c.big90)}／${yen(K.big90)}。</p>
@@ -3519,20 +3549,23 @@ function renderKakei() {
       <h3>目安を変える</h3><div class="row" style="gap:8px;align-items:flex-end"><div><label for="kkDaily">1日の目安（カード・現金・PayPay）</label><input type="number" id="kkDaily" inputmode="numeric" min="0" value="${K.daily}"></div><button class="sub small shrink" id="kkSave" type="button">保存</button></div>
       <p class="note">数え方：仕事の経費・固定費（定期の支払いと、家計の分類が住居・水道光熱・通信・保険・税金・社会保険）は枠の外。家事按分のある経費は私用の分だけ家計に入ります。ATMの引出・チャージは数えません。</p>
     </details>`;
+  $('kakeiMore').open = wasOpen; for (const [i, v] of draft) $(i).value = v;
+  $('kkTodo')?.addEventListener('click', () => openSort('todo'));
   $('kkTripSave').onclick = async () => {
     const r = parseTrips($('kkTrips').value); if (r.err) { toast(r.err, 6000); return; }
-    const next = { ...settings, kakei: { ...kakeiSet(), trips: r.trips } }; await store.setSettings(next); settings = next; toast(`旅行を ${r.trips.length}件 保存しました`); renderKakei();
+    const next = { ...settings, kakei: { ...kakeiSet(), trips: r.trips } }; await store.setSettings(next); settings = next; toast(`旅行を ${r.trips.length}件 保存しました`); renderKakei(true);
   };
   $('kkSave').onclick = async () => {
     const v = Math.round(+$('kkDaily').value); if (!(v > 0)) { toast('1日の目安を入れてください'); return; }
-    const next = { ...settings, kakei: { ...kakeiSet(), daily: v } }; await store.setSettings(next); settings = next; toast(`1日の目安を ${yen(v)} にしました`); renderKakei();
+    const next = { ...settings, kakei: { ...kakeiSet(), daily: v } }; await store.setSettings(next); settings = next; toast(`1日の目安を ${yen(v)} にしました`); renderKakei(true);
   };
 }
 // 保存した直後：今日あといくら使えるか（事業の経費のときは出さない）
 function kakeiPop() {
   setTimeout(() => {
-    const c = kakeiCalc();
-    $('kakeiPopBody').innerHTML = c.left < 0 ? `<p class="kk-big kk-over">今日の枠を ${yen(-c.left)} 超えました</p>` : `<p>今日はあと</p><p class="kk-big">${yen(c.left)}</p><p>使えます</p>`;
+    const c = kakeiCalc(), h = kakeiHead(c);
+    $('kakeiPopBody').innerHTML = c.tripNow ? `<p>${h.top}</p><p class="kk-big ${h.over ? 'kk-over' : ''}">${h.big}</p>${h.sub ? `<p>${h.sub}</p>` : ''}`
+      : c.left < 0 ? `<p class="kk-big kk-over">今日の枠を ${yen(-c.left)} 超えました</p>` : `<p>今日はあと</p><p class="kk-big">${yen(c.left)}</p><p>使えます</p>`;
     $('kakeiPop').classList.remove('hidden');
   }, 600);
 }
@@ -3543,10 +3576,11 @@ $('kakeiPopGo').onclick = () => { $('kakeiPop').classList.add('hidden'); goTab('
 // 1件に決まれば自動でひも付ける（複数なら日付がいちばん近い1件。決めきれなければ自動にしない）。マイナスの行・締めた月は触らない。
 // 「戻す」で外した行（noAuto）は二度と自動にしない。最初の1回は一覧で確かめてから（settings.autoLinkOn）
 const pairedPrivSt = x => !!(x.decision === 'private' && x.expenseId && expenses.some(e => e.id === x.expenseId && !e.deleted && e.status === 'private'));
-const privSts = () => statements.filter(x => x.decision === 'private' && !pairedPrivSt(x));   // 家計で数える明細（私用の経費とひも付いた行は経費の側で1回だけ数える）
+const privSts = () => { const tw = twinSts(); return statements.filter(x => x.decision === 'private' && !pairedPrivSt(x) && !tw.has(x.id)); };   // 家計で数える明細（私用の経費とひも付いた行は経費の側で1回だけ数える）
+const cardLinked = e => !!e.cardSt && statements.some(x => x.id === e.cardSt && x.expenseId === e.id);   // 前の版で途中で切れた片方だけの印は、ひも付いていないとみなす
 function autoCands(st, linked) {
   if (st.decision || st.expenseId || st.noAuto || st.removed || !(st.amount > 0) || !st.date || isClosed(st.date)) return [];
-  return expenses.filter(e => !e.deleted && !e.fromStatement && e.status !== 'reading' && !linked.has(e.id) && !e.cardSt && e.amount === st.amount
+  return expenses.filter(e => !e.deleted && !e.fromStatement && e.status !== 'reading' && !linked.has(e.id) && !cardLinked(e) && e.amount === st.amount
     && e.date && dayDiff(e.date, st.date) <= 3 && !isClosed(e.date) && (!e.payMethod || e.payMethod === st.source));
 }
 function autoPairs() {
@@ -3562,15 +3596,15 @@ function autoPairs() {
   }
   return out;
 }
-async function linkPair(st, e, auto) {
+async function linkPair(st, e, auto, hh = '') {
   const { id, ...base } = st, priv = e.status === 'private';
   const next = { ...e, cardSt: st.id }; delete next.id;
   if (!priv) { next.payMethod = e.payMethod || st.source; next.date = e.date || st.date; if (!e.ratio && next.category) next.ratio = cats().find(c => c.name === next.category)?.ratio ?? 100; }
-  else if (!e.payMethod) next.payMethod = st.source;
-  await store.setExpense(e.id, clean(next));
-  await store.addHistory({ expenseId: e.id, action: 'link', by: auto ? 'アプリ（自動ひも付け）' : by(), note: `カード明細とひも付け：${st.date} ${st.desc || ''} ${st.amount}円`, before: snap(e), after: snap(next) });
-  const d = priv ? { decision: 'private', household: e.household || '', category: '', privCheck: 'linked' } : { decision: 'biz', category: e.category || '', household: '' };
-  await store.setStatement(id, { ...base, ...d, expenseId: e.id, decidedAt: store.now(), ...(auto ? { auto: 1 } : {}) });
+  else { if (!e.payMethod) next.payMethod = st.source; if (hh) next.household = hh; }
+  const hist = clean({ expenseId: e.id, action: 'link', by: auto ? 'アプリ（自動ひも付け）' : by(), note: `カード明細とひも付け：${st.date} ${st.desc || ''} ${st.amount}円`, before: snap(e), after: snap(next) });
+  const d = priv ? { decision: 'private', household: next.household || '', category: '', privCheck: 'linked' } : { decision: 'biz', category: e.category || '', household: '' };
+  // 経費と明細は1回で書く（途中で切れて片方だけ「ひも付き」になると、二度と直らないため）
+  await store.batchSet([{ c: 'expenses', id: e.id, data: clean(next) }, { c: 'statements', id, data: { ...base, ...d, expenseId: e.id, decidedAt: store.now(), ...(auto ? { auto: 1 } : {}) } }, { c: 'history', data: hist }]);
 }
 let autoBusy = false;
 async function runAutoLink() {
@@ -3580,7 +3614,7 @@ async function runAutoLink() {
     const pairs = autoPairs(); let n = 0;
     for (const [st, e] of pairs) {
       const s2 = statements.find(x => x.id === st.id), e2 = expenses.find(x => x.id === e.id);   // 書く前にもう一度確かめる（ほかの端末が先に決めていたら飛ばす）
-      if (!s2 || s2.decision || s2.expenseId || !e2 || e2.cardSt || linkedIds().has(e.id)) continue;
+      if (!s2 || s2.decision || s2.expenseId || !e2 || cardLinked(e2) || linkedIds().has(e.id)) continue;
       try { await linkPair(s2, e2, true); n++; } catch (err) { console.warn('autolink', err?.code || err); }
     }
     if (n) toast(`カード明細と ${n}件 自動でひも付けました（明細の「戻す」で外せます）`);
@@ -3710,6 +3744,9 @@ async function stDecide(st, d, choice) {
     toast(sg.match ? 'レシートの経費とひも付けました' : '経費を作りました（レシートがあれば後で追加）');
     return eid;
   } else {
+    // 合う私用の入力が1件だけあれば、ひも付けて1回だけ数える
+    const c = autoCands(st, linkedIds()).filter(e => e.status === 'private');
+    if (c.length === 1) { await linkPair(st, c[0], false, choice || ''); await rememberChoice(st, 'private', '', choice || c[0].household || ''); toast('入力した私用の支払いとひも付けました'); return; }
     await store.setStatement(id, { ...base, decision: 'private', household: choice || '', category: '', expenseId: '', decidedAt: store.now() });
     await rememberChoice(st, 'private', '', choice);
     await checkPrivateLine({ ...st, decision: 'private', household: choice || '' }).catch(e => console.warn('privcheck', e));
@@ -4601,7 +4638,7 @@ function start() {
   $('app').classList.remove('hidden'); $('gearBtn').classList.remove('hidden'); document.querySelector('main > p.lead')?.classList.add('hidden');
   let first = true;
   store.subscribe(st => {
-    expenses = st.expenses; evidence = st.evidence; recurring = st.recurring; allStatements = st.statements || []; statements = allStatements.filter(x => !x.removed); learn = st.learn || {}; consult = st.consult || [];
+    expenses = st.expenses; evidence = st.evidence; recurring = st.recurring; allStatements = st.statements || []; statements = allStatements.filter(x => !x.removed && !(!x.decision && x.mail && String(x.id).startsWith('mail-trip')));   /* 古い版の画面が旅行の知らせを明細にしてしまった行は出さない */ learn = st.learn || {}; consult = st.consult || [];
     settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
     render();
     loaded = true; readyOk(); needRcSoon(); applyAiResults(); applyConsultAnswers(); applyMailInbox(); applySortAnswers(); runLinks(); runAutoLink();
