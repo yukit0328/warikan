@@ -1179,9 +1179,11 @@ test('今日の水位：＋の金額で帯が動く。日付・仕事・固定�
   const p = await open(b, { settings: { kakei: { daily: 9800, trips: [{ name: '北海道', from: '2099-02-11', to: '2099-02-14', budget: 200000 }] } } });
   await p.evaluate(() => __t.openNew()); await p.waitForTimeout(200);
   const say = () => p.textContent('#mizuAdd .mz-say'), vis = () => p.isVisible('#mizuAdd');
-  ok((await say()).includes('あと19,600円'), '金額が空でも今の残り');
-  await p.fill('#eAmount', '1000+2000'); ok((await say()).includes('あと16,600円'), '計算した額'); await p.fill('#eAmount', '20000'); ok((await say()).includes('ダムは あと78.0万円'), '大きい買い物');
-  await p.fill('#eAmount', '9000'); await p.check('#ePriv'); await p.selectOption('#eTrip', '北海道'); await p.fill('#eShare', '4000'); ok((await say()).includes('北海道 あと196,000円'), '選んだ旅行・負担額');
+  ok((await say()).includes('余裕あり') && (await say()).includes('今日使えるのは、あと9,800円'), '金額が空でも今の残り');
+  await p.fill('#eAmount', '1000+2000'); ok((await say()).includes('今日使えるのは、あと6,800円'), '計算した額');
+  await p.fill('#eAmount', '9900'); ok((await say()).includes('目安超過') && (await say()).includes('今日の上限まで、あと9,700円'), '目安を超えたら上限まで'); ok(await p.isVisible('#mizuAdd .mz.sun .lv3'), '水の色と点滅');
+  await p.fill('#eAmount', '20000'); ok((await say()).includes('大きい買い物に使えるのは、あと78.0万円'), '大きい買い物');
+  await p.fill('#eAmount', '9000'); await p.check('#ePriv'); await p.selectOption('#eTrip', '北海道'); await p.fill('#eShare', '4000'); ok((await say()).includes('旅行で使えるのは、あと196,000円'), '選んだ旅行・負担額');
   await p.selectOption('#eTrip', ''); await p.selectOption('#eHh', '水道光熱'); ok(!(await vis()), '固定費'); await p.selectOption('#eHh', ''); ok(await vis(), '戻る');
   await p.uncheck('#ePriv'); await p.selectOption('#eCat', '消耗品費'); ok(!(await vis()), '仕事'); await p.selectOption('#eCat', ''); await p.fill('#eDate', '2026-01-05'); ok(!(await vis()), '今日でない');
   return p;
@@ -1194,6 +1196,13 @@ test('今日の水位：仕事かもしれない未仕分けは未定、控え�
   const c = await p.evaluate(() => __t.kakeiCalc('2026-12-23'));
   eq([c.bigMaybe, c.big90, c.month.daily, c.bigBack.length], [{ n: 1, a: 30000 }, 85000, 2000, 3], '未定・90日・日々');
   ok(await p.isVisible('#mizuBox .mz-big'), 'ダム');
+  eq(await p.evaluate(() => { const a = __t.kakeiCalc('2027-01-02'), b = __t.kakeiCalc('2027-01-03'), c = __t.kakeiCalc('2027-03-10'); return [a.bigToday, b.bigToday, b.big90 - a.big90, c.bigToday, __t.todayOut('2027-01-03').big.today]; }), [0, 50000, -50000, 20000, 50000], '枠にもどる日の当日だけ、もどった額を出す（控えも明細も）');
+  return p;
+});
+test('今日の水位：旅行の予算が未入力の日は、超えたと言わない', async b => {
+  const p = await open(b, { settings: { kakei: { daily: 9800, trips: [{ name: '出雲', from: '2020-01-01', to: '2099-12-31', budget: 0 }] } }, expenses: { a: { date: '2026-12-01', amount: 3000, vendor: 'そば', status: 'private', payMethod: '現金' } } });
+  await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
+  const t = await p.textContent('#mizuBox .mz-num'); ok(t.includes('予算が未入力') && t.includes('旅行で使った額') && t.includes('3,000'), t); ok(!(await p.isVisible('#mizuBox .mz.night')), '夜にしない');
   return p;
 });
 test('きょうの数字：明細の来ていないカード払いだけ open、メールの明細の id、店の名前は出さない', async b => {
@@ -1210,7 +1219,7 @@ test('家計の画面：開いて書いている途中に更新が来ても、�
   return p;
 });
 
-test('保存した直後：私用なら「今日はあと◯円」、事業なら出さない', async b => {
+test('保存した直後：私用なら今日使える残りを1つ出す、事業なら出さない', async b => {
   const p = await open(b, { settings: { kakei: { daily: 5000 } } });
   const add = async (priv) => {
     await p.evaluate(() => __t.openNew()); await p.waitForTimeout(200);
@@ -1220,7 +1229,7 @@ test('保存した直後：私用なら「今日はあと◯円」、事業な�
   };
   await add(true);
   ok(await p.isVisible('#kakeiPop'), '私用で出る');
-  ok((await p.textContent('#kakeiPopBody')).includes('使えます'), '文');
+  ok((await p.textContent('#mizuPop')).includes('今日使えるのは、あと3,800円'), '文'); eq((await p.textContent('#kakeiPopBody')).trim(), '', '金額は1つだけ');
   await p.click('#kakeiPop [data-close]'); await add(false);
   ok(!(await p.isVisible('#kakeiPop')), '事業では出ない');
   return p;

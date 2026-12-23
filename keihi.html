@@ -733,7 +733,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-23e';
+const VERSION = '2026-12-23f';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -3548,12 +3548,13 @@ function kakeiCalc(day = today()) {
   const in90 = i => i.d > addDays(day, -90) && i.d <= day, past = (Array.isArray(K.bigPast) ? K.bigPast : []).filter(in90);   // bigPast：アプリに明細がない分の控え（日付と金額だけ。90日の計算だけに使う）
   const big90 = sum(i => i.cls === 'big' && in90(i)) + past.reduce((s, x) => s + x.a, 0), mb = items.filter(i => i.cls === 'maybe' && in90(i));
   const bigBack = [...items.filter(i => i.cls === 'big' && in90(i)).map(i => ({ d: addDays(i.d, 90), a: i.amt })), ...past.map(x => ({ d: addDays(x.d, 90), a: x.a }))];
+  const back0 = addDays(day, -90), bigToday = sum(i => i.cls === 'big' && i.d === back0) + (Array.isArray(K.bigPast) ? K.bigPast : []).filter(x => x.d === back0).reduce((s, x) => s + x.a, 0);   // ちょうど90日前の分＝今日、枠にもどった額
   const month = {}, year = {}; for (const i of items) { if (i.d.startsWith(ym) && i.d <= day) month[i.cls] = (month[i.cls] || 0) + i.amt; if (i.d.startsWith(y) && i.d <= day) year[i.cls] = (year[i.cls] || 0) + i.amt; }
   const dim = new Date(+y, +ym.slice(5, 7), 0).getDate(), dd = +day.slice(8, 10);
   const trips = (Array.isArray(K.trips) ? K.trips : []).map(t => ({ ...t, used: sum(i => i.cls === 'trip' && i.trip === t.name) }));
   const tn = trips.find(t => t.from && t.to && day >= t.from && day <= t.to), days = tn ? Math.round((new Date(tn.to) - new Date(day)) / 864e5) + 1 : 0;
   const tripNow = tn ? { ...tn, left: (tn.budget || 0) - tn.used, days, perDay: Math.max(0, Math.floor(((tn.budget || 0) - tn.used) / days)) } : null;   // 旅行の日は旅行の残りを見せる（支払いは旅行の予算で数えるので、日々の枠を見せても減らない）
-  return { K, bigBack, bigMaybe: { n: mb.length, a: mb.reduce((s, i) => s + i.amt, 0) }, past: [6, 5, 4, 3, 2, 1].map(n => sum(i => i.cls === 'daily' && i.d === addDays(day, -n))), tripNow, day, allow, todayUsed, left: allow - todayUsed, allow7, left7: allow7 - todayUsed, fixedCand: fixedCands(items, day), last7: dailyPast6 + todayUsed, big90, bigLeft: K.big90 - big90, month, year, dim, dd,
+  return { K, bigBack, bigToday, bigMaybe: { n: mb.length, a: mb.reduce((s, i) => s + i.amt, 0) }, past: [6, 5, 4, 3, 2, 1].map(n => sum(i => i.cls === 'daily' && i.d === addDays(day, -n))), tripNow, day, allow, todayUsed, left: allow - todayUsed, allow7, left7: allow7 - todayUsed, fixedCand: fixedCands(items, day), last7: dailyPast6 + todayUsed, big90, bigLeft: K.big90 - big90, month, year, dim, dd,
     monthEnd: Object.fromEntries(Object.entries(month).map(([k, v]) => [k, k === 'daily' ? Math.round(v / dd * dim) : v])), trips,
     reading: expenses.filter(e => !e.deleted && e.status === 'reading').length, todo: todo.length, todoAmt: todo.reduce((s, x) => s + x.amount, 0) };
 }
@@ -3581,12 +3582,6 @@ async function applyTripMail(m) {
   toast(neg ? `旅行「${name}」を消しました` : `旅行「${name}」（${fmtDate(m.date)}〜${fmtDate(m.to)}）を入れました`);
 }
 const KK_LABEL = { daily: '日々', big: '大きい買い物', maybe: '仕事か私用か未定', fixed: '固定費・税金', trip: '旅行', biz: '仕事の経費' };
-// 今あと使える額の大きい字（旅行の日は旅行の残り）
-function kakeiHead(c) {
-  const t = c.tripNow, left = t ? t.left : c.left;
-  if (t && !t.budget) return { top: `${esc(t.name)}で使った分`, big: yen(t.used), over: false, sub: '予算はまだ入っていません' };
-  return { top: t ? `${esc(t.name)}の残り` : '今日あと', big: left < 0 ? `${yen(-left)} 超えました` : yen(left), over: left < 0, sub: t ? (left >= 0 ? `あと${t.days}日・1日あたり ${yen(t.perDay)}` : '') : `7日の枠の残り ${yen(c.left7)}` };
-}
 function renderKakei(fresh = false) {
   const el = $('kakeiBox'); if (!el) return;
   // ほかの更新が届いても、開いた「くわしく」を閉じない・書きかけを消さない（保存した直後だけ作り直す）
@@ -3598,12 +3593,11 @@ function renderKakei(fresh = false) {
   const K = c.K;
   const row = (k, o) => `<tr><td>${KK_LABEL[k]}</td><td class="num">${yen(o[k] || 0)}</td></tr>`;
   const tbl = o => `<table class="kk-tbl">${['daily', 'big', ...(o.maybe ? ['maybe'] : []), 'fixed', 'trip', 'biz'].map(k => row(k, o)).join('')}</table>`;
-  el.innerHTML = `<div class="note" style="margin-top:8px">7日の枠の残り ${yen(c.left7)}（直近7日の日々 ${yen(c.last7)}／${yen(7 * K.daily)}）</div>
-    ${c.trips.length ? `<div class="row" style="margin-top:8px;gap:12px;flex-wrap:wrap">${c.trips.map(t => `<span>${esc(t.name)} 残り <b>${yen((t.budget || 0) - t.used)}</b></span>`).join('')}</div>` : ''}
+  el.innerHTML = `${c.trips.length ? `<div class="row" style="margin-top:8px;gap:12px;flex-wrap:wrap">${c.trips.map(t => `<span>${esc(t.name)} 残り <b>${yen((t.budget || 0) - t.used)}</b></span>`).join('')}</div>` : ''}
     <div class="row" style="margin-top:6px;gap:12px;flex-wrap:wrap">${c.reading ? `<span class="badge reading">読み取り中 ${c.reading}件（金額はまだ）</span>` : ''}${c.todo ? `<button class="sub small shrink" id="kkTodo" type="button">未入力のカード払い ${c.todo}件・${yen(c.todoAmt)} ›</button>` : ''}</div>
     ${c.fixedCand.length ? `<div class="banner" style="margin-top:10px">毎月の支払いかもしれません。固定費にすると、日々の枠から外れます。${c.fixedCand.map((x, i) => `<div class="row" style="margin-top:6px;align-items:center"><div>${esc(x.n)} ${yen(x.amt)}<span class="note">（${x.months.join('・')}月）</span></div><button class="small shrink kk-fx" data-i="${i}" type="button">固定費にする</button><button class="sub small shrink kk-fn" data-i="${i}" type="button">ちがう</button></div>`).join('')}</div>` : ''}
     <details style="margin-top:10px" id="kakeiMore"><summary>くわしく</summary>
-      <h3>日々</h3><p class="note">7日の枠＝7×1日の目安−直近6日の日々 ＝ ${yen(c.allow7)}。今日の枠は、これと 1日の目安×2（${yen(2 * K.daily)}）の小さいほう ＝ ${yen(c.allow)}。今日使った分 ${yen(c.todayUsed)}。</p>
+      <h3>日々</h3><p class="note">7日の枠＝7×1日の目安−直近6日の日々 ＝ ${yen(c.allow7)}。今日の上限は、これと 1日の目安×2（${yen(2 * K.daily)}）の小さいほう ＝ ${yen(c.allow)}。今日使った分 ${yen(c.todayUsed)}。</p>
       <h3>大きい買い物</h3><p class="note">1万円以上で、仕事・旅行・固定費のどれでもないもの。直近90日 ${yen(c.big90)}／${yen(K.big90)}。未仕分けの Amazon・Google・ANA・海外利用分は、仕事か私用か決まるまで引きません。</p>
       <label for="kkPast">アプリに明細がない大きい支払いの控え（1行に「日付,金額」。90日の計算だけに使います）</label>
       <textarea id="kkPast" rows="3">${esc((K.bigPast || []).map(x => `${x.d},${x.a}`).join('\n'))}</textarea>
@@ -3648,16 +3642,15 @@ function renderKakei(fresh = false) {
 // 保存した直後：今日あといくら使えるか（事業の経費のときは出さない）
 function kakeiPop() {
   setTimeout(() => {
-    const c = kakeiCalc(), h = kakeiHead(c);
-    $('kakeiPopBody').innerHTML = c.tripNow ? `<p>${h.top}</p><p class="kk-big ${h.over ? 'kk-over' : ''}">${h.big}</p>${h.sub ? `<p>${h.sub}</p>` : ''}`
-      : c.left < 0 ? `<p class="kk-big kk-over">今日の枠を ${yen(-c.left)} 超えました</p>` : `<p>今日はあと</p><p class="kk-big">${yen(c.left)}</p><p>使えます</p><p class="note">${h.sub}</p>`;
+    const c = kakeiCalc(), t = c.tripNow;   // 金額は帯の1つだけ（26/12/23 Yuki）。旅行の日は、残りの日数で割った額を添える
+    $('kakeiPopBody').innerHTML = t && t.budget && t.left >= 0 ? `<p class="note">${esc(t.name)}はあと${t.days}日・1日あたり ${yen(t.perDay)}</p>` : '';
     $('kakeiPop').classList.remove('hidden'); mizuStrip($('mizuPop'), mizuCalc(mizuData(c)));
   }, 600);
 }
 // 今日の水位（川＝今日あと、上流のダム＝大きい買い物、街の灯り＝明日からの6日）。26/12/23 ●事務_資金繰り
 // 使い方：const m = mizuCalc(データ, 下見の金額);  mizuScene(要素, m);  mizuStrip(要素, m);  同じ要素に何度呼んでもよい（水位が動く）
 // データ：{day:'YYYY-MM-DD', at:'11:40', daily:1日の目安, past:[6日前…昨日の日々], used:今日の日々,
-//          trips:[{name,from,to,budget,used}], big:{limit, bigLine, left, back:[{d,a}], maybe:{n,a}}}
+//          trips:[{name,from,to,budget,used}], big:{limit, bigLine, left, back:[{d,a}], today:今日もどった額（無ければ0）, maybe:{n,a}}}
 const mzYen = n => Math.round(n).toLocaleString('ja-JP'), mzMan = n => (Math.round(Math.abs(n) / 1000) / 10).toFixed(1) + '万';
 const mzEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const mzAdd = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
@@ -3666,49 +3659,80 @@ function mizuCalc(D, x = 0) {
   const U = D.daily, line = D.big.bigLine || 10000, isBig = x >= line, sum = a => a.reduce((p, q) => p + q, 0);
   const tripOf = d => (D.trips || []).find(t => t.from && t.to && d >= t.from && d <= t.to), trip = tripOf(D.day);
   const left0 = trip ? (trip.budget || 0) - (trip.used || 0) : 0;
-  const used = D.used + (isBig || trip ? 0 : x), week = 7 * U - sum(D.past), frame = Math.min(2 * U, week), left = frame - used;
+  const used = D.used + (isBig || trip ? 0 : x), week = 7 * U - sum(D.past), frame = Math.min(2 * U, week), over = used > frame, goal = Math.min(U, frame), cap = !over && used > goal, left = cap || over ? frame - used : goal - used, full = cap ? frame - goal : goal;   // ふだんは目安までの残り、目安を超えたら上限までの残り
   const h = [...D.past, used], days = [];
   for (let i = 1; i <= 6; i++) { const d = mzAdd(D.day, i), t = tripOf(d), v = t ? 0 : Math.max(0, Math.min(U, 7 * U - sum(h.slice(-6)))); days.push({ d, v, trip: t ? t.name : '' }); h.push(v); }
   const dim = days.find(f => !f.trip && f.v < U * .98), base = D.big.left, bigLeft = base - (isBig && !trip ? x : 0);
   const back = [...D.big.back].filter(b => b.d > D.day).sort((a, b) => a.d < b.d ? -1 : 1).reduce((o, b) => { const l = o.at(-1); if (l && l.d === b.d) l.a += b.a; else o.push({ ...b }); return o; }, []);
   const near = back.filter(b => b.d <= mzAdd(D.day, 7)), cloud = near.length ? near.reduce((a, b) => b.a > a.a ? b : a) : back[0] || null;
   let wait = '', r = base; if (isBig && !trip && base < x) for (const b of back) { r += b.a; if (r >= x) { wait = b.d; break; } }
-  let t, p, ng = false;                                            // 言葉（買ってよいか）
+  // ライト：1 よく光る／2 少し暗い／3 点滅／4 消えた／5 壊れた。t＝ライトの横の一言、p＝いくら使えるか、q＝補足
+  let lv, t, p, q = '', ng = false; const cut = dim && !trip && !isBig ? `${dim.d === mzAdd(D.day, 1) ? '明日' : mzMd(dim.d)}使えるのは${mzYen(dim.v)}円に減ります` : '';
   if (trip) {
-    const l = left0 - x; ng = l < 0; t = !trip.budget ? '旅行の予算はまだ入っていません' : l < 0 ? '旅行の予算を超えます' : x ? '旅行の予算に入ります' : '旅行を楽しむ日'; p = `今日は「${trip.name}」の予算で数えます。${trip.budget ? `残りは${mzYen(l)}円。` : ''}`;
+    const l = left0 - x, B = trip.budget;
+    if (!B) { lv = 0; t = '予算が未入力'; p = `「${trip.name}」の予算を入れると、残りが出ます`; }
+    else if (l < 0) { lv = 5; t = '旅行の予算超過'; p = `旅行の予算を、${mzYen(-l)}円超え${x ? 'ます' : 'ました'}`; }
+    else { lv = l < B * .05 ? 4 : l < B * .2 ? 2 : 1; t = ['', '余裕あり', '残り少なめ', '', '予算間近'][lv]; p = `旅行で使えるのは、あと${mzYen(l)}円`; }
   } else if (isBig) {
-    ng = base < x; t = base >= x ? '大きい買い物の枠に入ります' : wait ? `${mzMd(wait)}まで待てば入ります` : '90日の枠に入りません'; p = `${mzYen(line)}円以上なので、上流のダムで見ます。いまの残りは${base < 0 ? '−' : ''}${mzMan(base)}円。`;
-  } else if (left < 0) { ng = true; t = x ? '今日はやめておく' : '今日はここまで'; p = `今日の枠を${mzYen(-left)}円超え${x ? 'ます' : 'ています'}。`; }
-  else if (!x && used <= U) { t = `ふだんどおりなら、あと${mzYen(Math.min(left, U - used))}円`; p = `今日の上限は${mzYen(frame)}円です。`; }
-  else if (dim) { t = x ? `買えます。ただし${mzMd(dim.d)}は${mzYen(dim.v)}円まで` : 'ふだんの1日分は使いました'; p = x ? '灯りの落ちた日に、しわ寄せが来ます。' : `ここから先は明日の分です。${mzMd(dim.d)}は${mzYen(dim.v)}円までになります。`; }
-  else if (used <= U) { t = 'ふだんどおり。どうぞ'; p = `今日の合計は${mzYen(used)}円。1日${mzYen(U)}円の中です。`; }
-  else { t = x ? '買えます。ふだんより多めです' : 'ふだんの1日分は使いました'; p = `1日${mzYen(U)}円を${mzYen(used - U)}円超え${x ? 'ます' : 'ました'}が、先週の余りで足ります。`; }
-  const pct = Math.round(used / U * 100), lamp = left < 0 ? '枠を超えました' : pct <= 80 ? '安定' : pct <= 100 ? 'ふだんの範囲' : pct <= 150 ? 'やや多め' : '使いすぎ注意';
-  return { D, x, isBig, trip, tripLeft: left0 - (trip ? x : 0), used, week, frame, left, days, bigLeft, cloud, wait, t, p, ng, pct, lamp };
+    const l = base - x, L = D.big.limit;
+    if (l >= 0) { lv = l < L * .2 ? 2 : 1; t = lv === 1 ? '余裕あり' : '残り少なめ'; p = `大きい買い物に使えるのは、あと${mzMan(l)}円`; }
+    else if (wait) { lv = 4; t = 'いまは枠が足りません'; p = `${mzMd(wait)}まで待つと買えます`; q = `いまの枠は、あと${mzMan(base)}円`; }
+    else { lv = 5; t = '大きい買い物の枠を超過'; p = `枠を、${mzMan(l)}円超えます`; }
+  } else {
+    lv = over ? 5 : used > frame * .7 && (cap || frame <= U) ? 4 : cap ? 3 : used > goal * .7 ? 2 : 1;
+    t = ['', '余裕あり', 'もうすぐ目安', '目安超過', '上限間近', '上限超過'][lv];
+    p = over ? `今日の上限を、${mzYen(-left)}円超え${x ? 'ます' : 'ました'}` : cap ? `今日の上限まで、あと${mzYen(left)}円` : `今日使えるのは、あと${mzYen(left)}円`; q = cut;
+  }
+  ng = lv >= 4; const pct = Math.round(used / U * 100);
+  // 天気：直近7日（今日を含む）に使った額が、7日分の枠の何割か。晴れ〜60%／うす曇り〜75%／くもり〜90%／雷はその上（使い切る前に知らせる）
+  const w7 = sum(D.past) + used, wr = w7 / (7 * U), wx = wr <= .6 ? 0 : wr <= .75 ? 1 : wr <= .9 ? 2 : 3;
+  return { w7, wx, wn: ['晴れ', 'うす曇り', 'くもり', '雷'][wx], cap, goal, full, D, x, isBig, trip, tripLeft: left0 - (trip ? x : 0), used, week, frame, left, days, bigLeft, cloud, wait, lv, t, p, q, ng, pct };
 }
 const MZ_CSS = `.mz{--w:#2b8c93;--g:#ffc9a3;--ng:#ff8d7a;position:relative;overflow:hidden;border-radius:14px;color:#f1f6f3;line-height:1.5;background:#10292f}
-.mz *{box-sizing:border-box}.mz-s{position:relative;height:590px;background:linear-gradient(#2f4b66 0,#8b8295 130px,#f0bb9d 190px)}
+.mz *{box-sizing:border-box}.mz-s{position:relative;height:640px;background:var(--sky)}
 .mz-hill{position:absolute;left:0;top:30px;width:100%;height:300px}.mz-lake{position:absolute;left:0;top:62px;width:58%;height:96px;background:#3a4748;clip-path:polygon(0 0,100% 0,94% 100%,0 100%)}
 .mz-lake i{position:absolute;inset:auto 0 0 0;background:linear-gradient(#5cc0bd,#2b8c93);transition:height 1.1s cubic-bezier(.3,.8,.3,1)}
 .mz-dam{position:absolute;left:calc(58% - 24px);top:54px;width:56px;height:104px;background:linear-gradient(90deg,#cfc8c0 45%,#a39d99 45%);clip-path:polygon(18% 0,48% 0,100% 100%,0 100%)}
 .mz-big{position:absolute;z-index:2;left:16px;top:70px;line-height:1.25;text-shadow:0 1px 6px #0a2a30}.mz-big span{font-size:14px;font-weight:700;display:block}.mz-big b{font-size:26px;font-weight:800;white-space:nowrap}
-.mz-cloud{position:absolute;z-index:2;right:12px;top:26px;width:112px;text-align:center;font-size:13px;font-weight:700;line-height:1.35}.mz-cloud svg{width:70px;display:block;margin:auto}
+.mz-big i{display:block;font-style:normal;font-size:13px;font-weight:700;margin-top:2px}.mz.sun .mz-cloud .orb{opacity:0}.mz.sun .mz-cloud .pic{filter:sepia(.45) saturate(1.5) hue-rotate(-18deg)}.mz.sun[data-wx="2"] .mz-sun{opacity:.55}.mz.sun[data-wx="3"] .mz-sun{opacity:.3}.mz[data-wx="2"] .mz-s>.mz-hill,.mz[data-wx="3"] .mz-s>.mz-hill{filter:saturate(.45) brightness(.8)}.rain{animation:mzr 1s linear infinite}@keyframes mzr{from{transform:translate(2px,-4px);opacity:.2}50%{opacity:1}to{transform:translate(-2px,4px);opacity:.2}}
+.mz-rc{position:absolute;z-index:2;left:23%;top:2px;width:98px}.mz-rc svg{display:block;width:100%}.mz.night .mz-rc{filter:brightness(.7)}
+.mz-cloud{position:absolute;z-index:2;right:8px;top:8px;width:132px;text-align:center;font-size:13px;font-weight:700;line-height:1.35}.mz-cloud span{white-space:pre-line;text-shadow:0 1px 5px #1a2a38,0 0 3px #1a2a38}.mz-cloud svg{width:92px;display:block;margin:auto}
 .mz-city{position:absolute;left:0;top:164px;width:100%;height:160px}.mz-city .L{transition:opacity 1.1s}
 .mz-days{display:grid;grid-template-columns:repeat(6,1fr);align-items:center;text-align:center;background:#21363f;font-size:12px;line-height:1.35;height:46px}.mz-s .mz-days{position:absolute;top:324px;left:0;right:0}
 .mz-days b{display:block;font-size:13px}.mz-days i{font-style:normal}.mz-days span{white-space:nowrap;overflow:hidden}.mz-days .lo{color:var(--ng)}
 .mz-basin{position:absolute;top:370px;left:0;right:0;bottom:0;background:linear-gradient(#4b5a5c,#33413f 60%,#242e2d)}
 .mz-water{position:absolute;left:0;right:0;bottom:0;transition:height 1.1s cubic-bezier(.3,.8,.3,1);background:linear-gradient(#3fa3a5,var(--w) 18%,#0f4550)}
 .mz-water svg{position:absolute;top:-9px;left:0;width:200%;height:10px;animation:mzw 9s linear infinite}@keyframes mzw{to{transform:translateX(-50%)}}
-.mz-mark{position:absolute;left:52%;right:0;border-top:1.5px dashed #ffffffb0;transition:bottom .6s}.mz-mark span{position:absolute;right:12px;bottom:3px;white-space:nowrap;font-size:12px;text-shadow:0 1px 4px #123}
+.mz-mark{position:absolute;left:52%;right:0;border-top:1.5px dashed #ffffffb0;transition:bottom .6s}.mz-mark span{position:absolute;right:12px;top:3px;font-size:12px;text-shadow:0 1px 4px #123}
 .mz-num{position:absolute;z-index:2;left:16px;right:16px;bottom:14px;text-shadow:0 2px 12px #0a2a30}.mz-num .l{font-size:15px;font-weight:700}.mz-num .n{font-size:54px;font-weight:800;line-height:1.05;white-space:nowrap}.mz-num small{font-size:.4em}.mz-num p{margin:4px 0 0;font-size:14px}
 .mz-strip{display:grid;grid-template-columns:74px minmax(0,1fr)}.mz-tank{position:relative;background:#33413f;min-height:118px;overflow:hidden}.mz-say{padding:12px 14px;font-size:14px}.mz-say b{display:block;font-size:17px;line-height:1.4}.mz-say .a{font-size:14px;color:#a9c4c2}
-.mz.ng .mz-say b{color:var(--ng)}.mz-strip .mz-days{grid-column:1/-1}
-@media(max-width:430px){.mz-s .mz-days i{display:none}.mz-s .mz-days{font-size:11px}.mz-big b{font-size:22px}}
+.mz.ng .mz-say .mz-st{color:var(--ng)}.mz-say .p{font-size:16px;font-weight:700;margin-top:4px}.mz-strip .mz-days{grid-column:1/-1}
+.mz-lt{flex:none;display:block}.mz-lt.lv3 .gl{animation:mzb 1.6s steps(1) infinite}@keyframes mzb{0%,55%{opacity:1}56%,72%{opacity:.12}73%,80%{opacity:.8}81%,100%{opacity:.12}}
+.mz-st{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800;line-height:1.3}
+.mz-s{--sky:linear-gradient(#3a7396 0,#86b6c4 130px,#cfe0da 190px)}.mz-s:before,.mz-s:after{content:"";position:absolute;inset:0 0 auto;height:330px;opacity:0;transition:opacity 1.2s}.mz-s:before{background:linear-gradient(#54477a 0,#d8705a 90px,#ffb45e 170px,#ffd08a)}.mz-s:after{background:linear-gradient(#07131f,#1d2c44 180px)}
+.mz.sun .mz-s:before,.mz.night .mz-s:after{opacity:1}.mz-sun{position:absolute;left:calc(63.5% - 19px);top:66px;width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 50% 30%,#fff3c4,#ffc766 60%,#ff9a4d);box-shadow:0 0 34px 12px #ffbe6e99;opacity:0;transform:translateY(-50px);transition:1.2s}.mz.sun .mz-sun{opacity:1;transform:none}
+.mz-s>*{z-index:1}.mz-hill path{transition:fill 1.2s}.mz.sun .mz-hill path{fill:#8a4a58}.mz.sun .mz-hill path+path{fill:#a65f58}.mz.night .mz-hill path{fill:#1d2b3a}.mz.night .mz-hill path+path{fill:#24333f}
+.mz-water:before{content:"";position:absolute;inset:0;background:linear-gradient(#ffb067,#d9733f 22%,#6b2f22);opacity:0;transition:opacity 1.2s}.mz.sun .mz-water:before{opacity:1}.mz.sun .mz-water path{fill:#ffb067}.mz-water path{transition:fill 1.2s}
+.mz.sun .mz-lake i{background:linear-gradient(#ffb98a,#c9683f)}
+@media(max-width:430px){.mz-days i{display:none}.mz-s .mz-days{font-size:11px}.mz-big b{font-size:22px}}
 @media(prefers-reduced-motion:reduce){.mz *{animation:none!important;transition:none!important}}`;
+const MZ_NAME = ['ライトなし', 'よく光っているライト', '少し暗いライト', '点滅しているライト', '消えたライト', '壊れたライト'];
+const mzLight = (lv, size = 44) => { const on = lv >= 1 && lv <= 3, c = ['#5b6d73', '#ffd95a', '#e8bd6a', '#ffab4a', '#5b6d73', '#5b6d73'][lv], ray = (n, r1, r2) => Array.from({ length: n }, (_, i) => { const a = Math.PI * (1 + i / (n - 1)); return `M${32 + Math.cos(a) * r1} ${27 + Math.sin(a) * r1}L${32 + Math.cos(a) * r2} ${27 + Math.sin(a) * r2}`; }).join('');
+  const glass = 'M32 11a16 16 0 0 0-9 29c2 1.5 3 3.5 3 6h12c0-2.5 1-4.500 3-6a16 16 0 0 0-9-29Z';
+  return `<svg class="mz-lt lv${lv}" width="${size}" height="${size}" viewBox="0 0 64 64" role="img" aria-label="${MZ_NAME[lv]}">${on ? `<g class="gl">${lv === 1 ? `<circle cx="32" cy="27" r="27" fill="${c}" opacity=".22"/>` : ''}<path d="${lv === 1 ? ray(7, 20, 27) : lv === 2 ? ray(3, 20, 23) : ray(5, 20, 25)}" stroke="${c}" stroke-width="3.5" stroke-linecap="round"/><path d="${glass}" fill="${c}"/></g><path d="${glass}" fill="none" stroke="${c}" stroke-width="2"/>`
+    : lv === 5 ? `<path d="M23 40a16 16 0 0 1-4-22l6 7 3-9 5 8 6-6 1 8 7 1a16 16 0 0 1-6 13c-2 1.5-3 3.5-3 6H26c0-2.5-1-4.500-3-6Z" fill="#45575e" stroke="#ff8d7a" stroke-width="2.5" stroke-linejoin="round"/><path d="M44 8l5 3-3 4ZM54 17l3 5-5 0ZM30 5l3-3 2 5Z" fill="#ff8d7a"/>` : `<path d="${glass}" fill="#33464d" stroke="#8fa3a8" stroke-width="2.5"/>`}
+<path d="M28 40v-8l4 3 4-3v8" fill="none" stroke="${on ? '#7a4a12' : '#8fa3a8'}" stroke-width="2" ${lv === 5 ? 'stroke-dasharray="4 4"' : ''}/><path d="M26 49h12M27 53h10M30 57h4" stroke="#c4d0d0" stroke-width="3" stroke-linecap="round"/></svg>`; };
+const mzCl = (x, y, k, f) => `<path transform="translate(${x} ${y}) scale(${k})" d="M16 42a13 13 0 0 1-2-26a17 17 0 0 1 32-6a15 15 0 0 1 16 32Z" fill="${f}"/>`;
+// 右の空：この7日の天気（雨は使わない。雨は「枠がもどる」だけの合図）
+const mzSky = (wx, night) => { const sun = night ? '<path class="orb" d="M52 8a18 18 0 1 0 14 28a15 15 0 0 1-14-28Z" fill="#f7ecc0"/>' : '<g class="orb"><circle cx="50" cy="26" r="24" fill="#ffe27a" opacity=".3"/><circle cx="50" cy="26" r="16" fill="#ffe27a"/></g>';
+  return `<svg viewBox="0 0 100 62" aria-hidden="true">${wx < 2 ? sun : ''}${wx === 1 ? mzCl(28, 8, .95, '#f4efe9') : ''}${wx === 2 ? mzCl(4, 0, .8, '#aab8c0') + mzCl(26, 2, 1, '#c3ced4') : ''}${wx === 3 ? mzCl(4, 0, .8, '#74808d') + mzCl(26, 2, 1, '#8d99a6') + '<path d="M58 40l-9 12h7l-4 10 13-14h-7l4-8Z" fill="#ffd95a"/>' : ''}</svg>`; };
+// ダムの上の雨雲：枠がもどる日の 7〜4日前＝小さい雲、3〜1日前＝大きい雲、当日＝雨
+const mzNear = m => { if (m.D.big.today) return 3; if (!m.cloud) return 0; const n = Math.round((Date.parse(m.cloud.d) - Date.parse(m.D.day)) / 864e5); return n > 7 ? 0 : n > 3 ? 1 : 2; };
+const mzRainCloud = k => k ? `<svg viewBox="0 0 100 62" aria-hidden="true"><g transform="${k === 1 ? 'translate(26 12) scale(.5)' : 'translate(4 0)'}">${mzCl(0, 2, .8, '#a9cbd3')}${mzCl(24, 2, 1, '#cfe6ea')}</g>${k === 3 ? '<path class="rain" d="M22 46l-4 13M36 48l-4 13M50 48l-4 13M64 48l-4 13M78 48l-4 13" stroke="#8fe9f2" stroke-width="3.5" stroke-linecap="round"/>' : ''}</svg>` : '';
 const mzWave = '<svg viewBox="0 0 1200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12V6Q75 0 150 6T300 6T450 6T600 6T750 6T900 6T1050 6T1200 6V12Z" fill="#3fa3a5"/></svg>';
 const mzCss = () => { if (!document.getElementById('mzCss')) { const s = document.createElement('style'); s.id = 'mzCss'; s.textContent = MZ_CSS; document.head.append(s); } };
 const mzDays = m => m.days.map(f => `<span class="${!f.trip && f.v < m.D.daily * .6 ? 'lo' : ''}"><b>${mzMd(f.d)}<i> ${mzWd(f.d)}</i></b>${f.trip ? mzEsc(f.trip.slice(0, 4)) : mzYen(f.v)}</span>`).join('');
-const mzLevel = m => m.trip ? (m.trip.budget ? Math.max(0, Math.min(1, m.tripLeft / m.trip.budget)) : 0) : m.frame > 0 ? Math.max(0, Math.min(1, m.left / m.frame)) : 0;
+const mzLevel = m => m.trip ? (m.trip.budget ? Math.max(0, Math.min(1, m.tripLeft / m.trip.budget)) : 0) : m.frame > 0 ? Math.max(0, Math.min(1, (m.frame - m.used) / m.frame)) : 0;
 function mzCity() {
   const H = [190, 140, 212, 156, 200, 122], X = [8, 112, 206, 310, 408, 506], W = [84, 78, 86, 80, 82, 80]; let s = '';
   H.forEach((h, i) => { const x = X[i], w = W[i], y = 230 - h; s += `<path d="M${x} 230V${y}${i % 2 ? `h${w}` : `h${w * .3}v-12h${w * .4}v12h${w * .3}`}V230Z" fill="#2a4350"/><path d="M${x + w * .72} 230V${y}h${w * .28}V230Z" fill="#1d333e"/><g class="L">`;
@@ -3718,32 +3742,36 @@ function mzCity() {
 // 出力タブ：1枚の絵
 function mizuScene(el, m) {
   mzCss(); const q = s => el.querySelector(s);
-  if (!q('.mz-s')) el.innerHTML = `<div class="mz"><div class="mz-s"><svg class="mz-hill" viewBox="0 0 600 340" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60L90 10L190 70L300 24L420 96L520 58L600 104V340H0Z" fill="#6d6b82"/><path d="M0 146H380Q470 128 600 150V340H0Z" fill="#8d7c8c"/></svg>
-<div class="mz-lake"><i></i></div><div class="mz-dam"></div><div class="mz-big"><span>大きい買い物</span><b></b></div>
-<div class="mz-cloud"><svg viewBox="0 0 76 44" aria-hidden="true"><path d="M16 42a13 13 0 0 1-2-26a17 17 0 0 1 32-6a15 15 0 0 1 16 32Z" fill="#f6ebe4"/></svg><span></span></div>
+  if (!q('.mz-s')) el.innerHTML = `<div class="mz"><div class="mz-s"><div class="mz-sun"></div><svg class="mz-hill" viewBox="0 0 600 340" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60L90 10L190 70L300 24L420 96L520 58L600 104V340H0Z" fill="#5f8593"/><path d="M0 146H380Q470 128 600 150V340H0Z" fill="#7fa09f"/></svg>
+<div class="mz-lake"><i></i></div><div class="mz-dam"></div><div class="mz-big"><span>大きい買い物</span><b></b><i></i></div>
+<div class="mz-rc"></div><div class="mz-cloud"><div class="pic"></div><span></span></div>
 <svg class="mz-city" viewBox="0 0 600 230" preserveAspectRatio="none" aria-hidden="true">${mzCity()}</svg><div class="mz-days"></div>
-<div class="mz-basin"><div class="mz-water">${mzWave}</div><div class="mz-mark"><span>ふだんどおりなら、ここまで</span></div><div class="mz-num"><div class="l"></div><div class="n"></div><p></p></div></div></div></div>`;
-  const b = m.bigLeft, over = m.trip ? m.tripLeft < 0 : m.left < 0, n = m.trip ? (m.trip.budget ? m.tripLeft : m.trip.used || 0) : m.left, mk = m.frame - m.D.daily;
+<div class="mz-basin"><div class="mz-water">${mzWave}</div><div class="mz-mark"><span>目安はここまで</span></div><div class="mz-num"><div class="mz-st"></div><div class="l"></div><div class="n"></div><p></p></div></div></div></div>`;
+  const b = m.bigLeft, nob = m.trip && !m.trip.budget, over = m.trip ? !nob && m.tripLeft < 0 : m.left < 0, n = m.trip ? (m.trip.budget ? m.tripLeft : m.trip.used || 0) : m.left, mk = m.frame - m.D.daily;
   q('.mz-lake i').style.height = Math.max(0, Math.min(100, b / m.D.big.limit * 100)) + '%'; q('.mz-big b').textContent = b < 0 ? '−' + mzMan(b) + '円' : 'あと' + mzMan(b) + '円'; q('.mz-big b').style.color = b < 0 ? 'var(--ng)' : '';
-  q('.mz-cloud').style.visibility = m.cloud ? '' : 'hidden'; if (m.cloud) q('.mz-cloud span').textContent = `${mzMd(m.cloud.d)}に+${mzMan(m.cloud.a)}円`;
+  q('.mz').dataset.wx = m.wx; q('.mz-cloud .pic').innerHTML = mzSky(m.wx, m.lv === 5 && !m.trip); q('.mz-rc').innerHTML = mzRainCloud(mzNear(m));
+  q('.mz-cloud span').textContent = `この7日は ${m.wn}\n${mzMan(m.w7)}円／${mzMan(7 * m.D.daily)}円`;
+  q('.mz-big i').textContent = m.D.big.today ? `今日 ${mzMan(m.D.big.today)}円もどった` : m.cloud ? `${mzMd(m.cloud.d)}に ${mzMan(m.cloud.a)}円もどる` : '';
   el.querySelectorAll('.mz-city .L').forEach((g, i) => { const f = m.days[i]; g.style.opacity = f.trip ? .75 : Math.max(.04, (f.v / m.D.daily) ** 1.6); });
   q('.mz-days').innerHTML = mzDays(m); q('.mz-water').style.height = mzLevel(m) * 100 + '%';
-  q('.mz-mark').style.display = !m.trip && mk > 0 && m.left >= 0 ? '' : 'none'; q('.mz-mark').style.bottom = Math.min(100, mk / m.frame * 100) + '%'; q('.mz-mark span').style.display = mk / m.frame < .48 ? 'none' : '';   // 線が低いときは数字に重なるので、文字は出さない
-  q('.mz-num .l').textContent = m.trip ? (m.trip.budget ? m.trip.name + (over ? 'の予算を超えました' : 'の残り') : m.trip.name + 'で使った分') : over ? '今日の枠を超えました' : '今日あと';
-  q('.mz-num .n').innerHTML = mzYen(Math.abs(n)) + '<small>円</small>'; q('.mz-num p').textContent = m.t;
-  q('.mz').setAttribute('role', 'img'); q('.mz').setAttribute('aria-label', `${q('.mz-num .l').textContent} ${mzYen(Math.abs(n))}円。大きい買い物 ${q('.mz-big b').textContent}`);
+  q('.mz-mark').style.display = !m.trip && mk > 0 && !m.cap && !over ? '' : 'none'; q('.mz').classList.toggle('ng', over); q('.mz-mark').style.bottom = Math.min(100, mk / m.frame * 100) + '%';
+  q('.mz').classList.toggle('sun', !!m.cap); q('.mz').classList.toggle('night', over);
+  const [a, y] = [nob ? '旅行で使った額' : m.trip ? (over ? '旅行の予算を超えた額' : '旅行で使えるのは、あと') : over ? '今日の上限を超えた額' : m.cap ? '今日の上限まで、あと' : '今日使えるのは、あと', mzYen(Math.abs(n))];
+  if (q('.mz-st').dataset.lv !== String(m.lv)) { q('.mz-st').dataset.lv = m.lv; q('.mz-st').innerHTML = mzLight(m.lv, 52) + '<span></span>'; } q('.mz-st span').textContent = m.t;
+  q('.mz-num .l').textContent = a; q('.mz-num .n').innerHTML = y + '<small>円</small>'; q('.mz-num p').textContent = m.q;
+  q('.mz').setAttribute('role', 'img'); q('.mz').setAttribute('aria-label', `${q('.mz-num .l').textContent} ${mzYen(Math.abs(n))}円（${m.t}）。この7日は${m.wn}。大きい買い物 ${q('.mz-big b').textContent}。${q('.mz-big i').textContent}`);
 }
 // 「＋」の金額欄の下：小さい水槽と、買ってよいかの一言（入力欄は持たない）
 function mizuStrip(el, m) {
   mzCss(); const q = s => el.querySelector(s);
-  if (!q('.mz-strip')) el.innerHTML = `<div class="mz"><div class="mz-strip" aria-live="polite"><div class="mz-tank"><div class="mz-water">${mzWave}</div></div><div class="mz-say"><b></b><span class="a"></span><div class="p"></div></div><div class="mz-days"></div></div></div>`;
+  if (!q('.mz-strip')) el.innerHTML = `<div class="mz"><div class="mz-strip" aria-live="polite"><div class="mz-tank"><div class="mz-water">${mzWave}</div></div><div class="mz-say"><div class="mz-st"></div><div class="p"></div><span class="a"></span></div><div class="mz-days"></div></div></div>`;
   const lv = m.isBig && !m.trip ? Math.max(0, Math.min(1, m.bigLeft / m.D.big.limit)) : mzLevel(m), l = m.isBig && !m.trip ? m.bigLeft : m.trip ? m.tripLeft : m.left;
-  q('.mz-water').style.height = lv * 100 + '%'; q('.mz').classList.toggle('ng', m.ng); q('.mz-say b').textContent = m.t;
-  q('.mz-say .a').textContent = m.trip && !m.trip.budget ? '' : `${m.x ? 'これを払うと、' : ''}${m.isBig && !m.trip ? 'ダムは' : m.trip ? m.trip.name : '今日'} ${l < 0 ? '−' : 'あと'}${m.isBig && !m.trip ? mzMan(l) : mzYen(Math.abs(l))}円`;
-  q('.mz-say .p').textContent = m.p; q('.mz-days').innerHTML = mzDays(m); q('.mz-days').style.display = m.isBig || m.trip ? 'none' : '';
+  q('.mz-water').style.height = lv * 100 + '%'; q('.mz').classList.toggle('ng', m.ng); q('.mz').classList.toggle('cap', m.cap); q('.mz').classList.toggle('sun', !!m.cap && !m.isBig); q('.mz-st').innerHTML = mzLight(m.lv, 44) + '<span>' + mzEsc(m.t) + '</span>';
+  q('.mz-say .p').textContent = m.p;
+  q('.mz-say .a').textContent = m.q; q('.mz-days').innerHTML = mzDays(m); q('.mz-days').style.display = m.isBig || m.trip ? 'none' : '';
 }
 // 上の部品と、アプリの計算（kakeiCalc）をつなぐ
-const mizuData = c => ({ day: c.day, daily: c.K.daily, used: c.todayUsed, past: c.past, trips: c.trips, big: { limit: c.K.big90, bigLine: c.K.bigLine, left: c.bigLeft, back: c.bigBack, maybe: c.bigMaybe } });
+const mizuData = c => ({ day: c.day, daily: c.K.daily, used: c.todayUsed, past: c.past, trips: c.trips, big: { limit: c.K.big90, bigLine: c.K.bigLine, left: c.bigLeft, back: c.bigBack, today: c.bigToday, maybe: c.bigMaybe } });
 let mizuKeep = null;   // 1文字打つたびに全部を数え直さないよう、帳簿が変わるまで取っておく
 function mizuBase() {
   const k = [expenses, statements, settings, today()];
@@ -3769,7 +3797,7 @@ $('mizuMaybe').onclick = () => openSort('todo');
 function todayOut(day = today()) {
   const tw = twinSts(), c = kakeiCalc(day), items = kakeiItems(tw), linked = linkedIds(), jcb = paySourceOf('JCBカード'), by = {};
   for (const i of items) if (i.cls === 'daily' && i.d > addDays(day, -7) && i.d <= day) by[i.d] = (by[i.d] || 0) + i.amt;
-  return { v: 1, day, daily: c.K.daily, bigLine: c.K.bigLine, by, big: { limit: c.K.big90, left: c.bigLeft, back: c.bigBack.filter(b => b.d > day).sort((a, b) => a.d < b.d ? -1 : 1) }, maybe: c.bigMaybe,
+  return { v: 1, day, daily: c.K.daily, bigLine: c.K.bigLine, by, big: { limit: c.K.big90, left: c.bigLeft, back: c.bigBack.filter(b => b.d > day).sort((a, b) => a.d < b.d ? -1 : 1), today: c.bigToday }, maybe: c.bigMaybe,
     trips: c.trips.filter(t => t.to >= day).map(t => ({ name: t.name, from: t.from, to: t.to, budget: t.budget || 0, used: t.used })), fixed: (c.K.fixed || []).map(x => x.n),
     ids: allStatements.filter(x => x.mail && x.date > addDays(day, -8) && String(x.id).startsWith('mail-')).map(x => x.id.slice(5)).sort(),
     open: expenses.filter(e => !e.deleted && e.status !== 'reading' && !e.fromStatement && e.amount > 0 && e.date > addDays(day, -4) && e.date <= day && (!e.payMethod || e.payMethod === jcb) && !linked.has(e.id) && !tw.eids.has(e.id)).map(e => ({ d: e.date, a: e.amount })) };
