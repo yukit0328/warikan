@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'keihi.html'), 'utf8');
 // テスト用に、中の関数を window.__t から呼べるようにしたページを作る
-const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings, autoPairs, runAutoLink, stUndo, kakeiFiltered, privSts, kakeiCalc, kakeiItems, renderKakei, openNew};\n`;
+const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings, autoPairs, runAutoLink, stUndo, kakeiFiltered, privSts, kakeiCalc, kakeiItems, renderKakei, openNew, todayOut};\n`;
 const i = SRC.lastIndexOf('</script>');
 const PAGE = SRC.slice(0, i) + HOOK + SRC.slice(i);
 
@@ -1040,7 +1040,7 @@ test('家計の枠：日々・大きい買い物・固定費・按分・ATM・�
   eq([c.month.fixed, c.month.biz], [8000 + 3000, 3000], '固定費（電気＋通信の私用の分）と仕事の分');
   eq(c.todo, 1, '未入力のカード払い');
   await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
-  ok(await p.isVisible('#kakeiBox .kk-big'), '出力タブのいちばん上に家計');
+  ok(await p.isVisible('#mizuBox .mz-num'), '出力タブのいちばん上に家計');
   ok(!(await p.isVisible('#cBody')) || true, '月締めはまとまりの中');
   return p;
 });
@@ -1173,6 +1173,33 @@ test('ひも付け：経費の側だけに印が残っていれば、同じ日�
 test('毎月の支払いの候補：書き方ちがい・1万円以上のガス・月末と月初も拾い、食事は出さない', async b => {
   const p = await open(b, { statements: Object.fromEntries([['2026-11-10', 12028, '東京ガス'], ['2026-12-10', 9120, 'ﾄｳｷﾖｳｶﾞｽ'], ['2026-11-15', 1590, 'NETFLIX.COM'], ['2026-12-15', 1790, 'ネツトフリツクス'], ['2026-11-29', 2780, 'GOOGLE ONE'], ['2026-12-04', 2900, 'グーグル'], ['2026-11-08', 1000, 'やよい軒'], ['2026-12-08', 1000, 'やよい軒']].map(([date, amount, desc], i) => ['s' + i, { source: J, date, amount, desc, decision: 'private' }])) });
   eq(await p.evaluate(() => __t.kakeiCalc('2026-12-23').fixedCand.map(x => x.k).sort()), ['google', 'netflix', 'ガス'], '候補');
+  return p;
+});
+test('今日の水位：＋の金額で帯が動く。日付・仕事・固定費で消える。旅行と負担額で見る', async b => {
+  const p = await open(b, { settings: { kakei: { daily: 9800, trips: [{ name: '北海道', from: '2099-02-11', to: '2099-02-14', budget: 200000 }] } } });
+  await p.evaluate(() => __t.openNew()); await p.waitForTimeout(200);
+  const say = () => p.textContent('#mizuAdd .mz-say'), vis = () => p.isVisible('#mizuAdd');
+  ok((await say()).includes('あと19,600円'), '金額が空でも今の残り');
+  await p.fill('#eAmount', '1000+2000'); ok((await say()).includes('あと16,600円'), '計算した額'); await p.fill('#eAmount', '20000'); ok((await say()).includes('ダムは あと78.0万円'), '大きい買い物');
+  await p.fill('#eAmount', '9000'); await p.check('#ePriv'); await p.selectOption('#eTrip', '北海道'); await p.fill('#eShare', '4000'); ok((await say()).includes('北海道 あと196,000円'), '選んだ旅行・負担額');
+  await p.selectOption('#eTrip', ''); await p.selectOption('#eHh', '水道光熱'); ok(!(await vis()), '固定費'); await p.selectOption('#eHh', ''); ok(await vis(), '戻る');
+  await p.uncheck('#ePriv'); await p.selectOption('#eCat', '消耗品費'); ok(!(await vis()), '仕事'); await p.selectOption('#eCat', ''); await p.fill('#eDate', '2026-01-05'); ok(!(await vis()), '今日でない');
+  return p;
+});
+test('今日の水位：仕事かもしれない未仕分けは未定、控えは90日にだけ足す。絵と控えの欄', async b => {
+  const p = await open(b, { statements: { a: { source: J, date: '2026-12-10', amount: 30000, desc: 'ＡＭＡＺＯＮ．ＣＯ．ＪＰ', decision: '' }, c: { source: J, date: '2026-12-10', amount: 20000, desc: 'BANANA家具', decision: '' }, d: { source: J, date: '2026-12-11', amount: 15000, desc: 'Amazon', decision: 'private' }, e: { source: J, date: '2026-12-12', amount: 2000, desc: 'Amazon', decision: '' } } });
+  await p.evaluate(() => { __t.goTab('export'); document.querySelector('#kakeiMore').open = true; }); await p.fill('#kkPast', '2026-10-05,1万'); await p.click('#kkPastSave'); await p.waitForTimeout(200);
+  eq(await p.evaluate(() => (__t.sets().kakei || {}).bigPast), undefined, '読めない行は保存しない');
+  await p.fill('#kkPast', '2026-10-05,50000\n2026-09-01,99999'); await p.click('#kkPastSave'); await p.waitForTimeout(300);
+  const c = await p.evaluate(() => __t.kakeiCalc('2026-12-23'));
+  eq([c.bigMaybe, c.big90, c.month.daily, c.bigBack.length], [{ n: 1, a: 30000 }, 85000, 2000, 3], '未定・90日・日々');
+  ok(await p.isVisible('#mizuBox .mz-big'), 'ダム');
+  return p;
+});
+test('きょうの数字：明細の来ていないカード払いだけ open、メールの明細の id、店の名前は出さない', async b => {
+  const p = await open(b, { settings: { payMethods: '現金,はい,事業主借\nJCBカード,はい,事業主借' }, expenses: { a: { date: '2026-12-23', amount: 900, vendor: 'ひみつの店', status: 'private', payMethod: J }, c: { date: '2026-12-23', amount: 500, vendor: 'x', status: 'private', payMethod: '現金' }, d: { date: '2026-12-22', amount: 700, vendor: 'y', status: 'private', payMethod: J } }, statements: { 'mail-abc': { source: J, date: '2026-12-22', amount: 700, desc: 'y', decision: '', mail: 'card' } } });
+  const o = await p.evaluate(() => __t.todayOut('2026-12-23'));
+  eq([o.by, o.ids, o.open], [{ '2026-12-23': 1400, '2026-12-22': 700 }, ['abc'], [{ d: '2026-12-23', a: 900 }]], '中身'); ok(!JSON.stringify(o).includes('ひみつ'), '店の名前なし');
   return p;
 });
 test('家計の画面：開いて書いている途中に更新が来ても、閉じない・消えない', async b => {
