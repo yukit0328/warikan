@@ -1163,6 +1163,18 @@ test('毎月の支払いの候補：同じ店・ほぼ同じ金額が続けば�
   eq(await p.evaluate(() => __t.kakeiItems().filter(i => i.cls === 'fixed').length), 2, '2か月とも固定費');
   return p;
 });
+test('ひも付け：経費の側だけに印が残っていれば、同じ日に同じ金額の行がほかにあっても、その相手に付け直す', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-14', amount: 900, vendor: 'A', status: 'private', payMethod: J, cardSt: 's2' }, c: { date: '2026-12-14', amount: 900, vendor: 'C', status: 'private', payMethod: J } },
+    { s1: { source: J, date: '2026-12-14', amount: 900, desc: 'X', decision: '' }, s2: { source: J, date: '2026-12-14', amount: 900, desc: 'Y', decision: '' } }));
+  await p.waitForTimeout(900);
+  eq([(await stOf(p, 's2')).expenseId, (await stOf(p, 's1')).expenseId], ['a', 'c'], '印の相手に付き、残りも1組に決まる');
+  return p;
+});
+test('毎月の支払いの候補：書き方ちがい・1万円以上のガス・月末と月初も拾い、食事は出さない', async b => {
+  const p = await open(b, { statements: Object.fromEntries([['2026-11-10', 12028, '東京ガス'], ['2026-12-10', 9120, 'ﾄｳｷﾖｳｶﾞｽ'], ['2026-11-15', 1590, 'NETFLIX.COM'], ['2026-12-15', 1790, 'ネツトフリツクス'], ['2026-11-29', 2780, 'GOOGLE ONE'], ['2026-12-04', 2900, 'グーグル'], ['2026-11-08', 1000, 'やよい軒'], ['2026-12-08', 1000, 'やよい軒']].map(([date, amount, desc], i) => ['s' + i, { source: J, date, amount, desc, decision: 'private' }])) });
+  eq(await p.evaluate(() => __t.kakeiCalc('2026-12-23').fixedCand.map(x => x.k).sort()), ['google', 'netflix', 'ガス'], '候補');
+  return p;
+});
 test('家計の画面：開いて書いている途中に更新が来ても、閉じない・消えない', async b => {
   const p = await open(b, {});
   await p.evaluate(() => { __t.goTab('export'); document.querySelector('#kakeiMore').open = true; }); await p.fill('#kkTrips', '書きかけ');
