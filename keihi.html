@@ -731,7 +731,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-23a';
+const VERSION = '2026-12-23b';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -3440,12 +3440,31 @@ const NOT_PAY_RE = /(^|[^A-Z])ATM([^A-Z]|$)|引出(?!物)|引き出し(?!物)|�
 const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 // まだひも付いていないカード明細と入力した支払いのうち、同じ支払いとみなせる組（金額が同じ・3日以内・支払方法が同じか空）。1行と1件を1回だけ組にし、日付が近い組から決める。
 // ひも付け（書き込み）はせず、数えるときに2回数えないためだけに使う。「戻す」で外した行（noAuto）は別の支払いとして数える
+// 日付が2〜3日ずれているときは、お店の名前も見る（同じ金額の別の店を取り違えないため。26/12/23）。名前がなければ見ない
+const nameKey = v => String(v || '').normalize('NFKC').toLowerCase().replace(/株式会社|有限会社|合同会社/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+function sameShop(e, st) {
+  const a = nameKey(e.vendor || e.item), b = nameKey(st.desc); if (!a || !b) return true;
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a]; if (s.length < 3) return l.includes(s);
+  for (let i = 0; i + 3 <= s.length; i++) if (l.includes(s.slice(i, i + 3))) return true;
+  return false;
+}
+const nearPay = (e, st) => { const n = dayDiff(e.date, st.date); return n <= 1 || (n <= 3 && sameShop(e, st)); };
+// メールの領収書の行（まだ仕分けていないもの）と同じ支払いのカードの行：領収書の行の id → カードの行。家計では数えず、ひも付けの相手にもしない
+function dupReceipts() {
+  const out = new Map(), used = new Set();
+  for (const x of statements) {
+    if (x.mail !== 'receipt' || x.decision || x.expenseId || !(x.amount > 0) || !x.date) continue;
+    const c = statements.filter(o => o.mail !== 'receipt' && !used.has(o.id) && o.amount === x.amount && o.date && dayDiff(o.date, x.date) <= 3 && (o.source === x.source || !payOf(x.source))).sort((a, b) => dayDiff(a.date, x.date) - dayDiff(b.date, x.date))[0];
+    if (c) { used.add(c.id); out.set(x.id, c); }
+  }
+  return out;
+}
 function twinSts() {
-  const live = new Map(expenses.filter(e => !e.deleted).map(e => [e.id, e])), linked = new Set(statements.filter(x => x.expenseId && live.has(x.expenseId)).map(x => x.expenseId)), by = new Map(), c = [], used = new Set(), out = new Set();
+  const live = new Map(expenses.filter(e => !e.deleted).map(e => [e.id, e])), linked = new Set(statements.filter(x => x.expenseId && live.has(x.expenseId)).map(x => x.expenseId)), by = new Map(), c = [], used = new Set(), out = new Set(dupReceipts().keys());
   for (const e of live.values()) if (e.amount > 0 && e.date && e.status !== 'reading' && !e.fromStatement && !linked.has(e.id)) (by.get(e.amount) || by.set(e.amount, []).get(e.amount)).push(e);
   for (const x of statements) {
-    if (x.decision === 'biz' || x.noAuto || !x.date || live.has(x.expenseId)) continue;
-    for (const e of by.get(x.amount) || []) { const n = dayDiff(e.date, x.date); if (n <= 3 && (!e.payMethod || e.payMethod === x.source) && (!x.decision || isPrivE(e))) c.push([n, x.id, e.id]); }
+    if (x.decision === 'biz' || x.noAuto || !x.date || live.has(x.expenseId) || out.has(x.id)) continue;
+    for (const e of by.get(x.amount) || []) { const n = dayDiff(e.date, x.date); if (nearPay(e, x) && (!e.payMethod || e.payMethod === x.source) && (!x.decision || isPrivE(e))) c.push([n, x.id, e.id]); }
   }
   for (const [, sid, eid] of c.sort((a, b) => a[0] - b[0])) if (!out.has(sid) && !used.has(eid)) { out.add(sid); used.add(eid); }
   return out;
@@ -3572,7 +3591,7 @@ function kakeiPop() {
 $('kakeiPopGo').onclick = () => { $('kakeiPop').classList.add('hidden'); goTab('export'); };
 
 // ----- 自動ひも付け（家計の入口化 CR-01、26/12/21 Yuki）-----
-// 入力した支払い（事業も私用も）とカード明細の行が「金額が同じ・日付3日以内・支払方法が同じ（空でもよい）・相手がまだひも付いていない」で
+// 入力した支払い（事業も私用も）とカード明細の行が「金額が同じ・日付3日以内（2〜3日ずれるときはお店の名前も似ている）・支払方法が同じ（空でもよい）・相手がまだひも付いていない」で
 // 1件に決まれば自動でひも付ける（複数なら日付がいちばん近い1件。決めきれなければ自動にしない）。マイナスの行・締めた月は触らない。
 // 「戻す」で外した行（noAuto）は二度と自動にしない。最初の1回は一覧で確かめてから（settings.autoLinkOn）
 const pairedPrivSt = x => !!(x.decision === 'private' && x.expenseId && expenses.some(e => e.id === x.expenseId && !e.deleted && e.status === 'private'));
@@ -3581,16 +3600,16 @@ const cardLinked = e => !!e.cardSt && statements.some(x => x.id === e.cardSt && 
 function autoCands(st, linked) {
   if (st.decision || st.expenseId || st.noAuto || st.removed || !(st.amount > 0) || !st.date || isClosed(st.date)) return [];
   return expenses.filter(e => !e.deleted && !e.fromStatement && e.status !== 'reading' && !linked.has(e.id) && !cardLinked(e) && e.amount === st.amount
-    && e.date && dayDiff(e.date, st.date) <= 3 && !isClosed(e.date) && (!e.payMethod || e.payMethod === st.source));
+    && e.date && nearPay(e, st) && !isClosed(e.date) && (!e.payMethod || e.payMethod === st.source));
 }
 function autoPairs() {
-  const linked = linkedIds(), used = new Set(), out = [];
-  for (const st of [...statements].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)))) {
+  const linked = linkedIds(), used = new Set(), out = [], dup = dupReceipts(), rows = statements.filter(x => !dup.has(x.id));
+  for (const st of [...rows].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)))) {
     const c = autoCands(st, linked).filter(e => !used.has(e.id)); if (!c.length) continue;
     const best = Math.min(...c.map(e => dayDiff(e.date, st.date))), top = c.filter(e => dayDiff(e.date, st.date) === best);
     if (top.length !== 1) continue;   // 同じ日の同じ金額が2件など：自動にしない（Yukiが選ぶ）
     // 同じ経費をほかの明細の行も取り合うなら、日付が近いほうが勝つ。同じ近さなら自動にしない
-    const e = top[0], rivals = statements.filter(o => o.id !== st.id && autoCands(o, linked).some(x => x.id === e.id) && dayDiff(e.date, o.date) <= best);
+    const e = top[0], rivals = rows.filter(o => o.id !== st.id && autoCands(o, linked).some(x => x.id === e.id) && dayDiff(e.date, o.date) <= best);
     if (rivals.length) continue;
     used.add(e.id); out.push([st, e]);
   }
@@ -3636,6 +3655,8 @@ function renderAutoFirst() {
   };
 }
 function suggestOf(st, linked) {
+  const dc = st.mail === 'receipt' && dupReceipts().get(st.id);
+  if (dc) return { d: '', c: '', h: '', why: `同じ支払いのカード明細があります（${fmtDate(dc.date)} ${dc.desc || ''}）。家計では1回だけ数えています。仕分けはカードの行でしてください` };
   const m = st.amount > 0 ? receiptMatch(st, linked) : null;
   const o = orderFor(st), l = learn[stKey(st)];
   const n = noteFor(st) || (o ? orderNote(o) : null);

@@ -1114,6 +1114,26 @@ test('ひも付け：前に途中で切れて片方だけ印が残っていて�
   eq([(await stOf(p, 's1')).expenseId, await p.evaluate(() => __t.st().length)], ['a', 1], 'やり直す・旅行の行は出ない');
   return p;
 });
+test('家計の枠：メールの領収書とカードの行が同じ支払いなら1回だけ。領収書の行がひも付けのじゃまをしない', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-21', amount: 900, vendor: '書店', status: 'draft', ratio: 100, payMethod: J } }, {
+    c1: { source: J, date: '2026-12-21', amount: 900, desc: 'シヨテン', decision: '', mail: 'card' }, r1: { source: 'メール', date: '2026-12-21', amount: 900, desc: '書店', decision: '', mail: 'receipt' },
+    c2: { source: J, date: '2026-12-20', amount: 2000, desc: 'X', decision: '', mail: 'card' }, r2: { source: 'メール', date: '2026-12-21', amount: 2000, desc: 'X', decision: '', mail: 'receipt' },
+    r3: { source: 'メール', date: '2026-12-21', amount: 500, desc: 'カードの行がない領収書', decision: '', mail: 'receipt' } }));
+  await p.waitForTimeout(600);
+  const c = await p.evaluate(() => __t.kakeiCalc('2026-12-21'));
+  eq([c.last7, c.month.biz, c.todo], [2500, 900, 2], '日々・事業・未入力');
+  eq([(await stOf(p, 'c1')).expenseId, (await stOf(p, 'r1')).expenseId], ['a', undefined], 'カードの行にひも付く');
+  ok(await p.evaluate(() => __t.suggestOf(__t.st().find(x => x.id === 'r2'), __t.linkedIds()).why.includes('同じ支払いのカード明細')), '仕分けで知らせる');
+  return p;
+});
+test('自動ひも付け：2〜3日ずれていて店の名前が違えば、同じ金額でもひも付けない（1日までなら付ける）', async b => {
+  const p = await open(b, autoData({ a: { date: '2026-12-08', amount: 900, vendor: 'さくら食堂', status: 'private', payMethod: J }, d: { date: '2026-12-01', amount: 700, vendor: 'スターバックス', status: 'private', payMethod: J }, f: { date: '2026-11-20', amount: 600, vendor: 'パン屋', status: 'private', payMethod: J } }, {
+    s1: { source: J, date: '2026-12-11', amount: 900, desc: 'タイムズ駐車場', decision: '' }, s2: { source: J, date: '2026-12-04', amount: 700, desc: 'ｽﾀｰﾊﾞｯｸｽ ｺｰﾋｰ', decision: '' }, s3: { source: J, date: '2026-11-21', amount: 600, desc: 'BAKERY', decision: '' } }));
+  await p.waitForTimeout(800);
+  eq([(await stOf(p, 's1')).expenseId, (await stOf(p, 's2')).expenseId, (await stOf(p, 's3')).expenseId], [undefined, 'd', 'f'], 'ひも付け');
+  eq(await p.evaluate(() => __t.kakeiCalc('2026-12-12').last7), 1800, '別の店なので2回分');
+  return p;
+});
 test('家計の画面：開いて書いている途中に更新が来ても、閉じない・消えない', async b => {
   const p = await open(b, {});
   await p.evaluate(() => { __t.goTab('export'); document.querySelector('#kakeiMore').open = true; }); await p.fill('#kkTrips', '書きかけ');
