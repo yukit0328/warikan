@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'keihi.html'), 'utf8');
 // テスト用に、中の関数を window.__t から呼べるようにしたページを作る
-const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings, autoPairs, runAutoLink, stUndo, kakeiFiltered, privSts, kakeiCalc, kakeiItems, renderKakei, openNew, todayOut};\n`;
+const HOOK = `window.__t={applyConsultAnswers, applyPostAnswers, applyAiResults, ex:()=>expenses, ev:()=>evidence, st:()=>statements, notices, goTab, setListKind, openEdit, store:()=>store, todoSay, waitingFor, suggestOf, stDecide, linkedIds, dayContext, openNotes, renderClose, closeBlockers, exportable, tabTrail:()=>tabTrail, openProfile, renderFix, consult:()=>consult, journalOf, ledgerOf, applyMailInbox, orderFor, openShot, syncDenshi, denshiPlan, renderDenshi, sets:()=>settings, autoPairs, runAutoLink, stUndo, kakeiFiltered, privSts, kakeiCalc, kakeiItems, renderKakei, openNew, todayOut, todaySoon};\n`;
 const i = SRC.lastIndexOf('</script>');
 const PAGE = SRC.slice(0, i) + HOOK + SRC.slice(i);
 
@@ -1203,6 +1203,29 @@ test('今日の水位：旅行の予算が未入力の日は、超えたと言�
   const p = await open(b, { settings: { kakei: { daily: 9800, trips: [{ name: '出雲', from: '2020-01-01', to: '2099-12-31', budget: 0 }] } }, expenses: { a: { date: '2026-12-01', amount: 3000, vendor: 'そば', status: 'private', payMethod: '現金' } } });
   await p.evaluate(() => __t.goTab('export')); await p.waitForTimeout(200);
   const t = await p.textContent('#mizuBox .mz-num'); ok(t.includes('予算が未入力') && t.includes('旅行で使った額') && t.includes('3,000'), t); ok(!(await p.isVisible('#mizuBox .mz.night')), '夜にしない');
+  return p;
+});
+test('相談の答え：写したあとに止まった答えは、書き直さずに続きだけして受け箱から消す。送り直したあとの古い判定は使わない', async b => {
+  const e = { date: '2026-12-01', amount: 500, vendor: 'x', category: '会議費', payMethod: J }, ans = (id, at) => ({ expenseId: id, by: 'ベテランくん', text: '【承認】ok', at }), q = (id, at) => ({ expenseId: id, by: 'Yuki', text: '申請', at });
+  const p = await open(b, { expenses: { a: { ...e, status: 'applied' }, b: { ...e, status: 'applied', vendor: 'y' }, c: { ...e, status: 'private', privCheck: 'ok', vendor: 'z' } },
+    consult: { q1: q('a', 100), 'ans-a1': ans('a', 200), q2: q('b', 100), 'ans-b1': ans('b', 200), q3: q('b', 300), 'ans-c1': { expenseId: 'c', by: '節税くん', text: 'x', at: 200 } } });
+  const r = await p.evaluate(async () => {
+    const del = [], w = []; __t.store().deleteConsultAnswer = async id => { del.push(id); }; console.warn = (...x) => w.push(x.join(' '));
+    await __t.applyConsultAnswers([{ id: 'a1', by: 'ベテランくん', text: 'ok', expenseId: 'a', verdict: 'approve' }, { id: 'b1', by: 'ベテランくん', text: 'ok', expenseId: 'b', verdict: 'approve' }, { id: 'c1', by: '節税くん', text: 'x', expenseId: 'c', verdict: 'biz' }]);
+    const s = Object.fromEntries(__t.ex().map(x => [x.id, x.privCheck || x.status])); return { del, w, s };
+  });
+  eq(r, { del: ['a1', 'b1', 'c1'], w: [], s: { a: 'done', b: 'applied', c: 'ok' } }, '続きだけ');
+  return p;
+});
+test('相談の答え：書き込めないときは、すぐにくり返さない。数字の書き出しは呼ばれ続けても10秒で動く', async b => {
+  const p = await open(b, { expenses: { a: { date: '2026-12-01', amount: 500, vendor: 'x', status: 'private', payMethod: J } } });
+  const r = await p.evaluate(async () => {
+    let n = 0, t = 0; const s = __t.store(), a = [{ id: 'z', by: '節税くん', text: 'x', expenseId: 'a' }];
+    s.addConsult = async () => { n++; throw { code: 'permission-denied' }; }; s.gasToken = async () => 'tok'; s.setToday = async () => { t = t || Date.now(); };
+    const from = Date.now(), iv = setInterval(() => { __t.todaySoon(); __t.applyConsultAnswers(a); }, 1000); __t.todaySoon();
+    await new Promise(ok => setTimeout(ok, 11500)); clearInterval(iv); return [n, t ? Math.round((t - from) / 1000) : 0];
+  });
+  eq(r, [1, 10], '1回だけ・10秒');
   return p;
 });
 test('きょうの数字：明細の来ていないカード払いだけ open、メールの明細の id、店の名前は出さない', async b => {

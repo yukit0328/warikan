@@ -733,7 +733,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-23f';
+const VERSION = '2026-12-24a';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -927,7 +927,7 @@ function trialStore() {
     batchSet: async (ops, onProg) => { mut(s => { for (const o of ops) { if (o.c === 'history') s.history.push({ ...o.data, at: Date.now() }); else s[o.c][o.id] = o.c === 'recurring' ? o.data : { ...o.data, updatedAt: Date.now() }; } }); onProg && onProg(ops.length, ops.length); },
     enqueueAi: async data => mut(s => { s.queue.push({ expenseId: data.expenseId, size: data.data.length, meta: !!data.meta }); }),
     deleteAiResult: async () => {},
-    addConsult: async (id, data) => mut(s => { s.consult[id] = { ...data, at: Date.now() }; }),
+    addConsult: async (id, data) => { if (load().consult[id]) throw { code: 'permission-denied' }; mut(s => { s.consult[id] = { ...data, at: Date.now() }; }); },   // 本番のルールと同じく、足すだけで直せない
     enqueueConsult: async data => mut(s => { s.cqueue.push({ expenseId: data.expenseId, size: data.data.length }); }),
     deleteConsultAnswer: async () => {},
     deleteSortAnswer: async () => {},
@@ -2410,6 +2410,14 @@ async function askPost(eid, form, kind, extra = {}) {
   const pkg = await encryptFor({ kind, expense: exp, evidence: evOf(eid).length, posts: postsOf(form).map(p => ({ id: p.id, by: p.by, k: p.k, text: p.text, replies: (p.replies || []).map(r => ({ by: r.by, text: r.text })) })), notifyPrefs: prefs(), categories: cats().map(c => c.name), month: dayContext(exp.date, eid), memo: aiMemo(), ...extra });
   await store.enqueueConsult({ book: BOOK, expenseId: eid, ...pkg });
 }
+// 受け箱の項目を入れるのに失敗したとき：すぐにはやり直さず、30秒・60秒あけて2回まで。それでもだめなら、次にアプリを開いたとき（26/12/24）
+const retryN = new Map();
+function retrySoon(id, again) { const n = (retryN.get(id) || 0) + 1; retryN.set(id, n); if (n <= 2) setTimeout(again, n * 30e3); }
+// 続けて呼ばれたら1回にまとめる。ただし呼ばれ続けても、最初から max ミリ秒で必ず1回は動かす
+function lazily(f, wait = 3000, max = 10000) {
+  let t = 0, from = 0;
+  return () => { const now = Date.now(); if (!from) from = now; clearTimeout(t); t = setTimeout(() => { from = 0; f(); }, Math.max(0, Math.min(wait, from + max - now))); };
+}
 const postDone = new Set(); let postPending = [];
 async function applyPostAnswers(list) {
   if (list) postPending = list;
@@ -2433,7 +2441,7 @@ async function applyPostAnswers(list) {
         expenses = expenses.map(x => x.id === e.id ? { ...next, id: e.id } : x);   // 続けて届いた答えが上書きしないように
       }
       await store.deletePostAnswer(a.id);
-    } catch (err) { console.warn('post apply', err?.code || err); postDone.delete(a.id); }
+    } catch (err) { console.warn('post apply', err?.code || err); retrySoon('post-' + a.id, () => { postDone.delete(a.id); postPending.push(a); applyPostAnswers(); }); }
   }
   if (n) updateBellBadge();
 }
@@ -2559,7 +2567,7 @@ async function applySortAnswers(list) {
       n++;
     }
     try { learn = next; await store.setLearn(learn); await store.deleteSortAnswer(a.id); }
-    catch (err) { console.warn('sort apply', err?.code || err); sortDone.delete(a.id); }
+    catch (err) { console.warn('sort apply', err?.code || err); retrySoon('sort-' + a.id, () => { sortDone.delete(a.id); sortPending.push(a); applySortAnswers(); }); }
   }
   if (n) { addNoticeLog({ at: Date.now(), k: 'sort', n }); updateBellBadge(); toast(`AIの仕分け案が届きました（お店 ${n}件・お知らせ）`); }
 }
@@ -2710,10 +2718,15 @@ async function applyConsultAnswers(list) {
       const pv = a.by === '節税くん' && ['biz', 'private'].includes(a.verdict) ? a.verdict : '';
       const label = v ? (v === 'approve' ? '【承認】' : '【差し戻し】') : pv ? (pv === 'biz' ? '【経費にできるかも】' : '【私用でよさそう】') : '';
       const fx = fixOf(a.fix);
-      await store.addConsult('ans-' + a.id, { expenseId: eid, by: a.by, text: label + a.text.slice(0, 2000), ...(typeof a.memo === 'string' && a.memo.trim() ? { memoAdd: a.memo.trim().slice(0, 300) } : {}), ...(fx ? { fix: fx } : {}) });
-      if (pv === 'biz') await applyPrivVerdict(eid, 'maybe');
-      else if (pv) await privStep(eid, { tax: true });
-      if (a.by === 'ベテランくん' && !v) await privStep(eid, { vet: true, hh: typeof a.hh === 'string' && houses().includes(a.hh) ? a.hh : '' });
+      // 前に写したあと、受け箱から消す前に止まった答え：相談は直せない（足すだけの）ルールなので、もう一度は書かずに続きだけする。
+      // 写したあとに Yuki が送り直していれば古い答えなので、何もせずに消す（26/12/24）
+      const was = consult.find(c => c.id === 'ans-' + a.id);
+      if (was && consult.some(c => c.expenseId === eid && c.by === 'Yuki' && (c.at || 0) > (was.at || 0))) { await store.deleteConsultAnswer(a.id); continue; }
+      const priv = !was || (lineOfThread(eid) || expenses.find(x => x.id === eid))?.privCheck === 'wait';   // 続きのときは、まだ答え待ちの私用だけ
+      if (!was) await store.addConsult('ans-' + a.id, { expenseId: eid, by: a.by, text: label + a.text.slice(0, 2000), ...(typeof a.memo === 'string' && a.memo.trim() ? { memoAdd: a.memo.trim().slice(0, 300) } : {}), ...(fx ? { fix: fx } : {}) });
+      if (priv && pv === 'biz') await applyPrivVerdict(eid, 'maybe');
+      else if (priv && pv) await privStep(eid, { tax: true });
+      if (priv && a.by === 'ベテランくん' && !v) await privStep(eid, { vet: true, hh: typeof a.hh === 'string' && houses().includes(a.hh) ? a.hh : '' });
       const e = expenses.find(x => x.id === eid);
       if (v && e && e.status === 'applied') {   // 申請中のものだけ、ベテランくんの判定で状態を変える
         const cat = typeof a.cat === 'string' && cats().find(c => c.name === a.cat) ? a.cat : '';
@@ -2728,8 +2741,8 @@ async function applyConsultAnswers(list) {
         expenses = expenses.map(x => x.id === eid ? { ...next, id: eid } : x);
       }
       await store.deleteConsultAnswer(a.id);
-      gotAns = true;
-    } catch (err) { console.warn('consult apply', err?.code || err); consultDone.delete(a.id); }
+      if (!was) gotAns = true;
+    } catch (err) { console.warn('consult apply', err?.code || err); retrySoon('consult-' + a.id, () => { consultDone.delete(a.id); consultPending.push(a); applyConsultAnswers(); }); }
   }
   if (gotAns && tab !== 'consult') toast('税理士AI君から答えが届きました（相談）');
 }
@@ -2770,7 +2783,7 @@ async function applyMailInbox(list) {
         added++;
       }
       await store.deleteMail(m.id);
-    } catch (err) { console.warn('mail apply', err?.code || err); mailDone.delete(m.id); }
+    } catch (err) { console.warn('mail apply', err?.code || err); retrySoon('mail-' + m.id, () => { mailDone.delete(m.id); mailPending.push(m); applyMailInbox(); }); }
   }
   if (added) toast(`メールから明細を ${added}件 入れました（お知らせの仕分け待ち）`);
   await matchBills();
@@ -2880,8 +2893,8 @@ function needRcList() {
     .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)).slice(0, 500)
     .map(e => ({ id: e.id, date: e.date, amount: Math.round(+e.amount), vendor: String(e.vendor || '').slice(0, 40), item: String(e.item || '').slice(0, 40), pay: String(e.payMethod || '').slice(0, 30) }));
 }
-let needTimer = 0;
-function needRcSoon() { if (!loaded) return; clearTimeout(needTimer); needTimer = setTimeout(() => syncNeedRc().catch(err => console.warn('needrc', err?.code || err)), 3000); }
+const needRcRun = lazily(() => syncNeedRc().catch(err => console.warn('needrc', err?.code || err)));
+function needRcSoon() { if (loaded) needRcRun(); }
 async function syncNeedRc() {
   const list = needRcList(), key = BOOK + '|' + bellKey({ act: 'n', text: JSON.stringify(list) });
   let last = ''; try { last = localStorage.getItem(NEED_K) || ''; } catch {}
@@ -3802,17 +3815,15 @@ function todayOut(day = today()) {
     ids: allStatements.filter(x => x.mail && x.date > addDays(day, -8) && String(x.id).startsWith('mail-')).map(x => x.id.slice(5)).sort(),
     open: expenses.filter(e => !e.deleted && e.status !== 'reading' && !e.fromStatement && e.amount > 0 && e.date > addDays(day, -4) && e.date <= day && (!e.payMethod || e.payMethod === jcb) && !linked.has(e.id) && !tw.eids.has(e.id)).map(e => ({ d: e.date, a: e.amount })) };
 }
-let todayTimer = 0, todayLast = '', todayId = '', todayNo = false;
-function todaySoon() {
-  if (!loaded || todayNo || !store.setToday) return;
-  clearTimeout(todayTimer); todayTimer = setTimeout(async () => {
-    try {
-      const o = todayOut(), j = JSON.stringify(o); if (j === todayLast) return;
-      if (!todayId) { const t = await store.gasToken(); if (!t) { todayNo = true; return; } todayId = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t + '|today')))].map(b => b.toString(16).padStart(2, '0')).join(''); }
-      await store.setToday(todayId, { ...o, at: new Date().toISOString() }); todayLast = j;
-    } catch (err) { todayNo = err?.code === 'permission-denied'; console.warn('today', err?.code || err); }
-  }, 3000);
-}
+let todayLast = '', todayId = '', todayNo = false;
+const todayRun = lazily(async () => {
+  try {
+    const o = todayOut(), j = JSON.stringify(o); if (j === todayLast) return;
+    if (!todayId) { const t = await store.gasToken(); if (!t) { todayNo = true; return; } todayId = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t + '|today')))].map(b => b.toString(16).padStart(2, '0')).join(''); }
+    await store.setToday(todayId, { ...o, at: new Date().toISOString() }); todayLast = j;
+  } catch (err) { todayNo = err?.code === 'permission-denied'; console.warn('today', err?.code || err); }
+});
+function todaySoon() { if (loaded && !todayNo && store.setToday) todayRun(); }
 $('kakeiPopGo').onclick = () => { $('kakeiPop').classList.add('hidden'); goTab('export'); };
 
 // ----- 自動ひも付け（家計の入口化 CR-01、26/12/21 Yuki）-----
