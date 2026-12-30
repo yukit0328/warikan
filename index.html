@@ -6,405 +6,439 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>割り勘・精算</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+2:wght@500;700&amp;display=swap">
 <style>
-:root{--ink:#17212b;--muted:#5b6875;--line:#d9e0e6;--bg:#f3f6f8;--paper:#fff;--accent:#245a73;--soft:#eaf2f5;--warn-bg:#fff8e8;--warn:#c48a1a;--alert-bg:#fff0ee;--alert:#bd5146;--ok-bg:#ecf7f1;--ok:#1c7c54}
+/* 色の役割：青＝押すところ、朱＝お知らせ・削除・未読、上の帯＝いまの段階（水色 記録中／黄 精算中／緑 完了）、人の色＝アイコン */
+:root{--ink:#16181d;--sub:#565d69;--line:#e6e8ec;--acc:#1f56c5;--acc-soft:#e6eefc;--field:#eef3fb;--hot:#b83a12;--hot-soft:#ffeae1;--talk:#245a73;--talk-soft:#eaf2f5;--tone:#cfe3fb}
 *{box-sizing:border-box}
-html{scroll-padding-top:12px;scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Yu Gothic",Meiryo,sans-serif;line-height:1.6;-webkit-text-size-adjust:100%}
-main{max-width:720px;margin:auto;padding:24px max(16px,env(safe-area-inset-left)) 96px max(16px,env(safe-area-inset-right))}
-h1{font-size:24px;margin:0 0 2px}
-.lead{color:var(--muted);margin:0 0 16px;font-size:13px}
-.lead a{color:var(--accent)}
-section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
-h2{font-size:16px;color:var(--accent);margin:0 0 10px;letter-spacing:.03em}
-.note{font-size:13px;color:var(--muted);margin:6px 0 0}
-.banner{border-radius:12px;padding:12px 14px;font-size:14px;margin:0 0 14px}
-.banner.warn{background:var(--warn-bg);border:1px solid #f0d9a6}
-.banner.alert{background:var(--alert-bg);border:1px solid #f0c5bf}
-.banner.ok{background:var(--ok-bg);border:1px solid #bfe3cf}
-label{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}
-input[type=text],input[type=number],input[type=date],select{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
-input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
-.row{display:flex;gap:8px;align-items:flex-end}
-.row>*{flex:1}
-.row>.shrink{flex:0 0 auto}
-button{font:inherit;font-size:15px;font-weight:700;border-radius:10px;padding:10px 14px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
-button.sub{background:#fff;color:var(--accent)}
-button.danger{background:#fff;color:var(--alert);border-color:#e3b3ad}
-button.small{font-size:13px;padding:6px 10px}
-button:disabled{opacity:.5;cursor:default}
-.wide{width:100%;margin-top:14px}
-.chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 12px;background:var(--soft);font-size:14px}
-.chip button{padding:0 6px;font-size:13px;border:none;background:none;color:var(--muted)}
-.checks{display:flex;flex-wrap:wrap;gap:8px}
-.checks label{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:#fff}
-.checks input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
-.shiori-link{display:inline-flex;align-items:center;min-height:40px;margin:2px 0 8px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--accent);font-weight:700;font-size:14px;text-decoration:none}
-.shiori-link.hidden{display:none}
-.linkbtn{background:none;border:none;color:var(--accent);padding:0;font-size:13px;font-weight:700;text-decoration:underline}
-.exp{border-top:1px solid var(--line);padding:12px 0}
-.exp:first-child{border-top:none;padding-top:0}
-.exp-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
-.exp-title{font-weight:800;font-size:16px;word-break:break-word}
-.exp-amount{font-weight:800;font-size:17px;white-space:nowrap}
-.exp-meta{font-size:13px;color:var(--muted)}
-.exp-actions{display:flex;gap:8px;margin-top:6px}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-th:first-child,td:first-child{text-align:left;white-space:normal}
-th{font-size:12px;color:var(--muted);font-weight:700}
-.plus{color:var(--ok);font-weight:800}
-.minus{color:var(--alert);font-weight:800}
-.transfer{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--soft);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:15px}
-.transfer b{font-size:16px}
-.paypay-row{display:flex;justify-content:flex-end;margin-top:6px}
-button.paypay{background:#fff;color:#e60012;border-color:#e60012}
-.mine{border:2px solid var(--accent);border-radius:12px;padding:12px;margin-bottom:4px}
-.mine-h{font-weight:800;font-size:16px}
-.mine .transfer{background:#fff;border:1px solid var(--line)}
-.rh{font-size:15px;margin:18px 0 6px;color:var(--ink)}
-.person{border-top:1px solid var(--line);padding:8px 0}
-.person-h{display:flex;justify-content:space-between;gap:8px;font-size:15px}
-.empty{color:var(--muted);font-size:14px;margin:0}
-.urlbox{font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;background:var(--soft);border-radius:8px;padding:8px 10px;margin:6px 0}
+html,body{height:100%}
+body{margin:0;background:#fff;color:var(--ink);font-family:"M PLUS 2","Hiragino Sans","Noto Sans JP","Yu Gothic",Meiryo,sans-serif;font-size:16px;font-weight:500;line-height:1.5;-webkit-text-size-adjust:100%}
+b,h1,h2{font-weight:700}
 .hidden{display:none!important}
-nav.bottom{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px max(8px,env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-right));z-index:16}
-nav.bottom a{flex:1;max-width:140px;text-align:center;font-size:12px;font-weight:700;color:var(--accent);text-decoration:none;padding:6px 2px;border-radius:8px}
-nav.bottom a:active{background:var(--soft)}
-.toast{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
-.toast.show{opacity:.92}
-.toast{width:max-content;max-width:calc(100vw - 32px);text-align:center}
-/* 使い方（❓） */
-.backlink{display:inline-block;font-size:14px;font-weight:700;color:var(--accent);text-decoration:none;margin:0 0 6px}
-.backlink.hidden{display:none}
-.titlerow{display:flex;align-items:center;gap:8px}
-.helpbtn{flex:0 0 auto;width:30px;height:30px;padding:0;border-radius:999px;background:#fff;color:var(--accent);border:1px solid var(--line);font-size:15px;line-height:1}
-.helpbtn.mini{width:24px;height:24px;font-size:12px}
-.guide-step{display:flex;gap:10px;margin:12px 0 0;align-items:flex-start}
-.guide-num{flex:0 0 auto;width:24px;height:24px;border-radius:999px;background:var(--accent);color:#fff;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;margin-top:1px}
-.guide-step b{display:block;font-size:15px}
-.guide-step p{margin:2px 0 0;font-size:14px}
-.guide-step img{display:block;width:100%;margin:8px 0 0;border:1px solid var(--line);border-radius:10px}
-.guide details{margin:14px 0 0;border-top:1px solid var(--line);padding-top:8px}
-.guide summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--accent);padding:6px 0}
-.guide h4{font-size:14px;margin:12px 0 2px}
-.guide details p{margin:0;font-size:14px}
-.who-help{font-size:13px;background:var(--soft);border-radius:10px;padding:8px 12px;margin:8px 0 0}
-#toast{border-radius:14px}
-button.off{background:#f1f3f5;color:#9aa4ad;border-color:#dde2e6}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+svg{flex:0 0 auto}
+.s{font-size:13px}.sub{color:var(--sub)}
+/* ボタン */
+.btn{min-height:52px;border:none;border-radius:14px;padding:0 16px;font-size:16px;font-weight:700;background:var(--acc);color:#fff}
+.btn.line{background:#fff;color:var(--acc);border:2px solid var(--acc)}
+.btn.soft{background:var(--acc-soft);color:var(--acc)}
+.btn.red{background:var(--hot)}
+.btn.row-b{min-height:46px;font-size:13px;padding:0 14px;white-space:nowrap}
+.btn:disabled{opacity:.5;cursor:default}
+.act{min-height:44px;border:none;border-radius:12px;background:var(--acc-soft);color:var(--acc);padding:0 11px;font-size:13px;font-weight:700;white-space:nowrap}
+.act.del{background:var(--hot-soft);color:var(--hot)}
+.act.ic{display:inline-flex;align-items:center;gap:4px;border-radius:14px;padding:0 14px 0 10px}
+.txt{min-height:44px;border:none;background:none;padding:0;color:var(--acc);font-size:13px;font-weight:700}
+.round{width:44px;height:44px;flex:0 0 auto;border:none;border-radius:999px;background:rgba(255,255,255,.55);color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0;text-decoration:none;font-size:20px;font-weight:700;line-height:1}
+.av{flex:0 0 auto;width:40px;height:40px;border-radius:999px;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;line-height:1}
+.av.sm{width:32px;height:32px;font-size:13px;border:2px solid #fff;box-sizing:content-box}
+.av.lg{width:46px;height:46px;font-size:17px}
+/* 入力欄 */
+.f,input[type=text],input[type=date],select,textarea{width:100%;height:52px;border:none;border-radius:14px;background:var(--field);padding:0 16px;font-size:16px}
+textarea{height:auto;padding:14px 16px;resize:none}
+label.lb,.lb{display:block;font-size:13px;font-weight:700}
+.err{font-size:13px;font-weight:700;color:var(--hot)}
+.err:empty{display:none}
+/* 割り勘のページ全体 */
+.shell{height:100vh;height:100dvh;max-width:640px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;position:relative}
+#scr{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.shell[data-tab=home] #scr{overflow:auto}
+.shell[data-tab=home] .panel{overflow:visible;flex:0 0 auto}
+.panel{flex:1;min-height:0;overflow:auto;padding:20px 20px 24px}
+.shell:not([data-tab=home]) #pHome,.shell:not([data-tab=list]) #pList,.shell:not([data-tab=chat]) #pChat,.shell:not([data-tab=list]) #addBar,.shell:not([data-tab=home]) #hero{display:none}
+.hd{flex:0 0 auto;background:var(--tone);border-radius:0 0 24px 24px;padding:calc(12px + env(safe-area-inset-top)) 16px 24px}
+.hd-top{display:flex;align-items:center;gap:6px}
+.hd-top h1{margin:0;flex:1;min-width:0}
+#renameBtn{max-width:100%;min-height:44px;border:none;background:none;padding:0 4px;font-size:20px;font-weight:700;display:flex;align-items:center;gap:6px}
+#tripTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+#tripTitle.long{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;font-size:15px;line-height:1.35}
+.hd-st{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.steps{display:grid;grid-template-columns:repeat(3,58px);margin-left:-4px}
+.step{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;line-height:20px;white-space:nowrap;color:rgba(22,24,29,.62)}
+.step i{width:100%;height:14px;display:flex;align-items:center}
+.step i::before,.step i::after{content:"";flex:1;height:2px;background:rgba(22,24,29,.25)}
+.step:first-child i::before,.step:last-child i::after{background:transparent}
+.step i u{width:8px;height:8px;border-radius:999px;background:rgba(22,24,29,.4)}
+.step.on{font-size:17px;font-weight:700;color:var(--ink)}
+.step.on i u{width:14px;height:14px;background:var(--ink)}
+#backBtn{min-height:44px;border:none;border-radius:14px;background:rgba(255,255,255,.55);padding:0 12px 0 10px;display:flex;align-items:center;gap:4px;font-size:13px;font-weight:700;white-space:nowrap}
+#backBtn[aria-disabled=true]{background:rgba(22,24,29,.07);color:rgba(22,24,29,.38);cursor:default}
+#hero{margin-top:16px}
+#meBtn{min-height:44px;border:none;background:none;padding:0;display:flex;align-items:center;gap:8px;font-weight:700}
+#meBtn>span:last-child{display:flex;align-items:center;gap:2px}
+.h-l{margin-top:4px}
+.h-a{font-size:44px;font-weight:700;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere}
+.h-a small{font-size:20px;letter-spacing:0;margin-left:2px}
+.h-b{display:flex;gap:8px;margin-top:16px}
+.h-b .btn{flex:1;padding:0 8px}
+nav.bottom{flex:0 0 auto;border-top:1px solid var(--line);background:#fff;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px 12px calc(10px + env(safe-area-inset-bottom))}
+nav.bottom button{min-height:52px;border:none;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:700;color:#5f6673}
+nav.bottom button.on{color:var(--acc)}
+nav.bottom span{position:relative;display:inline-flex}
+.dot{position:absolute!important;left:14px;top:-6px;min-width:20px;height:20px;border-radius:999px;background:var(--hot);color:#fff;font-size:13px;line-height:20px;padding:0 5px;justify-content:center;white-space:nowrap}
+.dot.to-me{background:#b35c00}
+#addBar{flex:0 0 auto;border-top:1px solid var(--line);padding:10px 20px;display:flex}
+#addBar .btn{flex:1}
+/* 精算 */
+#pHome{display:flex;flex-direction:column;gap:32px}
+.stack{display:flex;flex-direction:column;gap:8px}
+.notice{width:100%;min-height:48px;border:none;border-radius:14px;background:var(--hot-soft);color:var(--hot);padding:0 12px 0 16px;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;text-align:left}
+.notice span{display:flex;align-items:center}
+.sec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.sec-h h2{margin:0;font-size:20px}
+.row{display:flex;align-items:center;gap:12px;min-height:64px;padding:6px 0;border-bottom:1px solid var(--line)}
+.row.t{min-height:76px}
+.row .nm{flex:1;min-width:0;overflow-wrap:anywhere}
+.row .r{text-align:right}
+.row .r small{display:block;font-size:13px}
+.avw{position:relative;display:inline-flex;flex:0 0 auto}
+.ck{position:absolute;right:-5px;bottom:-4px;width:22px;height:22px;border-radius:999px;background:#0b7a53;border:2px solid #fff;display:flex;align-items:center;justify-content:center}
+.ok-t{color:#0b6a48}.wait{font-size:13px;color:#6b4a00}
+.undo{min-height:32px;border:none;background:none;padding:0;color:var(--sub);font-size:13px;text-decoration:underline}
+.person{border-top:1px solid var(--line);padding:10px 0;font-size:13px}
+.person b{font-size:16px}
+.empty{color:var(--sub);margin:0;padding:12px 0}
+/* 支払い */
+.del-row{margin:0 -20px;padding:12px 20px;border-top:1px solid var(--line);background:#fff6f1;font-size:13px}
+.tag{display:inline-block;background:var(--hot);color:#fff;border-radius:6px;padding:1px 7px;font-size:13px;font-weight:700;margin-left:8px}
+.del-row .tag{margin:0 8px 0 0}
+.exp{margin:0 -20px;padding:16px 20px;border-top:1px solid var(--line)}
+.exp.changed{background:#fff6f1}
+.exp.flash{background:var(--acc-soft);box-shadow:inset 0 0 0 3px var(--acc)}
+.exp-m{display:flex;gap:12px}
+.exp-m>div{flex:1;min-width:0}
+.exp-h{display:flex;align-items:baseline;gap:8px}
+.exp-h b:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.exp-h .amt{font-size:20px;line-height:1.3;white-space:nowrap}
+.exp-h .amt.pend{font-size:13px;color:#6b4a00}
+.diff{font-size:13px;font-weight:700;color:var(--hot)}
+.exp-b{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.exp-b .del{margin-left:auto}
+/* 相談（いまのアプリの色を引き継ぐ） */
+#pChat{display:flex;flex-direction:column;padding:0;overflow:hidden}
+#boardFocus{flex:0 0 auto;margin:8px 12px 0;border:2px solid #2e9e6b;border-radius:12px;background:#ecf7f1;padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+#boardFocus .txt{flex:0 0 auto;color:var(--talk)}
+#boardBody{flex:1;min-height:0;overflow:auto;padding:16px 12px;display:flex;flex-direction:column;gap:14px}
+.msg{display:flex;gap:8px;align-items:flex-start}
+.msg>div{display:flex;flex-direction:column;gap:2px;align-items:flex-start;max-width:min(280px,calc(100% - 48px))}
+.msg.own{justify-content:flex-end}
+.msg.own>div{align-items:flex-end}
+.msg-l{display:flex;align-items:flex-end;gap:6px;max-width:100%}
+.msg.own .msg-l{flex-direction:row-reverse}
+.msg-s{flex:0 0 auto;display:flex;flex-direction:column;font-size:13px;line-height:1.3;color:#5b6875}
+.msg.own .msg-s{align-items:flex-end}
+.msg-s button{border:none;background:none;color:inherit;font-size:13px;padding:6px 0;text-decoration:underline}
+.bubble{min-width:0;background:#fff;border:1px solid #d9e0e6;border-radius:4px 18px 18px 18px;padding:8px 12px;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg.unread .bubble{background:#fff8e8;border-color:#f0d9a6}
+.msg.tome .bubble{border:2px solid #e08a00}
+.msg.own .bubble{background:var(--talk);border-color:var(--talk);color:#fff;border-radius:18px 4px 18px 18px}
+.msg.dim{opacity:.6}
+.msg.focus .bubble{box-shadow:0 0 0 3px #2e9e6b}
+.newmark{background:var(--hot);color:#fff;border-radius:4px;padding:0 5px;margin-left:6px;font-weight:700}
+.about{display:block;border:1px solid #d9e0e6;border-radius:8px;background:var(--talk-soft);color:var(--talk);font-size:13px;font-weight:700;padding:4px 8px;margin-bottom:6px;min-height:32px;text-align:left}
+.msg.own .about{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35)}
+.ment{font-weight:700;color:var(--talk)}
+.msg.own .ment{color:#fff}
+.msg:not(.own) .ment.to-me{background:#ffe3a3;color:var(--ink);border-radius:4px}
+.date-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.date-btns .act{background:var(--talk);color:#fff}
+.date-btns .act.keep{background:var(--talk-soft);color:var(--talk)}
+.date-done{font-size:13px;color:#5b6875;margin-top:6px}
+#boardForm{flex:0 0 auto;padding:10px 12px;border-top:1px solid #d9e0e6;display:flex;flex-direction:column;gap:8px}
+.b-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.b-row::-webkit-scrollbar{display:none}
+#bExp{flex:0 0 auto;width:156px;height:44px;border-radius:12px;background:var(--talk-soft);color:var(--talk);font-size:13px;font-weight:700;padding:0 8px}
+#bMention{display:flex;gap:6px}
+#bMention button{flex:0 0 auto;min-height:44px;border:none;border-radius:12px;background:var(--talk-soft);color:var(--talk);font-size:13px;font-weight:700;padding:0 11px}
+.b-in{display:flex;gap:8px;align-items:flex-end}
+.b-in textarea{flex:1;min-width:0;max-height:140px;line-height:1.5}
+#bSend{background:var(--talk)}
+/* 下から出る画面・まん中の小窓 */
+.ov{position:fixed;inset:0;background:rgba(22,24,29,.5);display:flex;align-items:flex-end;justify-content:center;z-index:30}
+.ov.top{z-index:32}
+.ov.pop{align-items:center;padding:24px;z-index:40}
+.sh{background:#fff;border-radius:28px 28px 0 0;width:100%;max-width:640px;max-height:94vh;max-height:94dvh;overflow:auto;padding:28px 20px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.sh>*{flex:0 0 auto}
+.sh>.scroll{flex:0 1 auto;min-height:120px;overflow:auto}
+.pop>div{background:#fff;border-radius:24px;width:100%;max-width:400px;max-height:88vh;overflow:auto;padding:26px 20px 20px;display:flex;flex-direction:column;gap:14px}
+.ti{font-size:20px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.caution{background:#fff6d6;border:1px solid #ecd48a;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:flex-start;font-size:13px}
+.who-g{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.who-g button{min-height:60px;border:2px solid var(--line);border-radius:18px;background:#fff;display:flex;align-items:center;gap:10px;padding:6px 12px;font-weight:700;text-align:left}
+.who-g button.on{border-color:var(--acc)}
+.who-g button span:last-child{min-width:0;overflow-wrap:anywhere}
+.mi{display:block;width:100%;min-height:56px;border:none;background:none;text-align:left;font-weight:700;padding:6px 0;color:var(--ink);text-decoration:none}
+.mi small{display:block;font-weight:500;font-size:13px;color:var(--sub)}
+.add-row{display:flex;gap:8px}
+.add-row input{flex:1;min-width:0}
+.gs{display:flex;gap:12px;align-items:flex-start}
+.gs+.gs{margin-top:16px}
+.gs>span{flex:0 0 auto;min-width:58px;text-align:center;border-radius:999px;font-size:13px;font-weight:700;padding:3px 0}
+.gs b{display:block}
+details{border-top:1px solid var(--line)}
+summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+summary::after{content:"＋";margin-left:auto;color:var(--acc)}
+details[open] summary::after{content:"−"}
+details>div{font-size:13px;padding-bottom:14px}
+.log{border-top:1px solid var(--line);padding:12px 0;display:flex;gap:12px;align-items:center}
+.log>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.log del{color:var(--sub)}
+#viewerBody img{width:100%;border-radius:14px;display:block}
+/* 支払いの入力 */
+#formSec{padding:18px 0 0;gap:0;overflow:hidden}
+.form-h{display:flex;align-items:center;justify-content:space-between;padding:0 20px 6px}
+#expForm{flex:0 1 auto;min-height:0;overflow:auto;padding:0 20px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.std-only{display:flex;flex-direction:column;gap:14px}
+label.std-only{display:block}
+#formSec.later .std-only{display:none}
+.mode-tg{display:flex;gap:10px;align-items:flex-start;border-radius:14px;background:var(--field);padding:12px;font-size:13px;cursor:pointer}
+input[type=checkbox]{accent-color:var(--acc)}
+.mode-tg input{flex:0 0 auto;width:22px;height:22px;margin:0}
+.two{display:flex;gap:8px}
+.two>*{flex:1;min-width:0}
+.two .btn{font-size:13px;padding:0 8px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.two label.lb select,.two label.lb input{margin-top:4px;font-weight:500}
+.two input[type=date]{padding:0 10px}
+.amt-row{display:flex;gap:8px;margin-top:4px}
+.amt-row input{flex:1;min-width:0;font-size:20px;font-weight:700}
+.amt-row select{flex:0 0 auto;width:120px;padding:0 10px}
+.quick{display:flex;gap:6px;overflow-x:auto;margin-top:8px;scrollbar-width:none}
+.quick::-webkit-scrollbar{display:none}
+.quick .act{flex:0 0 auto}
+.summary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.summary:has(#detailBtn.hidden){display:none}
+.summary .txt{flex:0 0 auto}
+#details{display:flex;flex-direction:column;gap:14px}
+.checks{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.checks label{position:relative;min-height:44px;display:inline-flex;align-items:center;border:2px solid var(--acc);border-radius:12px;background:#fff;color:var(--acc);font-size:13px;font-weight:700;padding:0 12px;cursor:pointer}
+.checks input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.checks label:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.checks label.on{background:var(--acc);color:#fff}
+.all-on #fParts label{background:#e9ebef;border-color:#e9ebef;color:#5f6673}
+.note{font-size:13px;margin:0}
+.note:empty{display:none}
+#perHead{font-weight:700}
+.ocr{background:var(--field);border-radius:14px;padding:12px;font-size:13px}
+.cands{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.later-tip{margin-top:10px;padding-top:10px;border-top:1px solid #d5deee}
+.photo{display:flex;align-items:center;gap:12px;font-size:13px}
+.photo img{width:56px;height:72px;object-fit:cover;border-radius:8px}
+.photo label{display:flex;flex-direction:row;align-items:center;gap:8px}
+.photo input{width:22px;height:22px}
+.grade{display:inline-block;border-radius:6px;padding:0 7px;margin-right:4px;color:#fff;font-weight:700}
+.g-4{background:#0b7a53}.g-3{background:#1f56c5}.g-2{background:#8a5a00}.g-1{background:#b83a12}
+.visually-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .camview{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column}
 .camview video{flex:1;width:100%;min-height:0;object-fit:contain;background:#000}
 .cambar{display:flex;justify-content:space-between;align-items:center;padding:16px 20px calc(16px + env(safe-area-inset-bottom))}
 .shutter{width:72px;height:72px;border-radius:50%;background:#fff;border:6px solid #9aa;padding:0}
-.btnlike{display:inline-flex;align-items:center;justify-content:center;margin:0;font-size:15px;font-weight:700;border-radius:10px;padding:10px 14px;border:1px solid var(--accent);background:#fff;color:var(--accent);cursor:pointer;-webkit-user-select:none;user-select:none}
-.visually-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
-.photo{display:flex;align-items:center;gap:10px;margin-top:8px}
-.photo img{width:56px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
-.photo label{display:flex;align-items:center;gap:6px;margin:0;font-weight:400;font-size:14px}
-#viewerBody img{width:100%;border-radius:8px;border:1px solid var(--line)}
-#viewer{z-index:35}
-.mebar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px 14px;margin:0 0 14px;font-size:14px}
-.mebar b{font-size:16px}
-#whoChips button{font-size:16px;padding:10px 16px}
-.fab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(64px + env(safe-area-inset-bottom));z-index:15;border-radius:999px;padding:14px 20px;font-size:16px;box-shadow:0 6px 18px rgba(23,33,43,.25)}
-.fab.away{opacity:0;pointer-events:none;transform:translateY(20px)}
-.fab{transition:opacity .2s,transform .2s}
-.overlay.sheet{align-items:flex-end;padding:0}
-.sheet-body{background:#fff;border-radius:18px 18px 0 0;width:100%;max-width:720px;max-height:92vh;overflow:auto;margin:0;border:none;padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
-.sheet-head{display:flex;justify-content:space-between;align-items:center}
-.sheet-head h2{margin:0}
-input.big{font-size:24px;font-weight:800;padding:10px 12px}
-.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.quick button,.ocr button{font-size:13px;font-weight:700;padding:6px 10px;border-radius:999px;background:var(--soft);color:var(--accent);border:1px solid var(--line)}
-.summary{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;background:var(--soft);border-radius:10px;padding:8px 12px;font-size:13px}
-.ocr{margin-top:8px;background:var(--warn-bg);border:1px solid #f0d9a6;border-radius:10px;padding:8px 10px;font-size:13px}
-.ocr .cands{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-body.locked{overflow:hidden}
-.checks label.all-chip{border-color:var(--accent);font-weight:700;color:var(--accent)}
-.all-on #fParts label{opacity:.45}
-label.fixed{display:flex;align-items:flex-start;gap:8px;font-weight:400;font-size:14px;background:var(--warn-bg);border:1px solid #f0d9a6;border-radius:10px;padding:10px 12px;margin-top:10px}
-label.fixed input{width:18px;height:18px;margin:2px 0 0;flex:0 0 auto;accent-color:var(--accent)}
-.overlay{position:fixed;inset:0;background:rgba(23,33,43,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:30}
-.dialog{background:#fff;border-radius:14px;padding:18px;max-width:420px;width:100%;max-height:85vh;overflow:auto}
-.dialog-h{font-weight:800;font-size:17px}
-.dialog-list{font-size:14px;margin:10px 0 0;background:var(--soft);border-radius:10px;padding:8px 12px}
-.tripname{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 4px}
-.tripname b{font-size:20px}
-.badge{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:1px 10px}
-.badge.active{background:var(--soft);color:var(--accent);border:1px solid var(--line)}
-.badge.settled{background:var(--ok-bg);color:var(--ok);border:1px solid #bfe3cf}
-.hist{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:10px 0}
-.hist:first-child{border-top:none}
-.hist a{font-weight:800;color:var(--ink);text-decoration:none;font-size:16px;word-break:break-word}
-.hist .meta{font-size:12px;color:var(--muted)}
-.hist>div{min-width:0}
-.hist button{flex:0 0 auto;white-space:nowrap}
-.changes{background:var(--warn-bg);border:1px solid #f0d9a6;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14px}
-.changes .ch-h{font-weight:800;font-size:15px}
-.changes ul{margin:6px 0 0;padding-left:18px}
-.changes li{margin:2px 0}
-.exp.changed{background:var(--warn-bg);border-radius:10px;padding:10px;margin:4px -10px}
-.newtag{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--warn);border-radius:6px;padding:0 6px;margin-right:6px;vertical-align:2px}
-textarea{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);margin-top:8px;resize:vertical}
-.exp.flash{animation:flash 2s ease-out;border-radius:10px}
-@keyframes flash{0%,40%{background:#dbeef6;box-shadow:0 0 0 2px var(--accent)}100%{background:transparent;box-shadow:none}}
-button.about{font:inherit;font-size:12px;font-weight:700;cursor:pointer}
-/* 相談：LINEのような吹き出し。自分は右・青、ほかの人は左・グレー */
-#boardBody{max-height:62vh;overflow:auto;background:var(--bg);border-radius:12px;padding:10px 8px;margin:0 -8px;-webkit-overflow-scrolling:touch}
-.msg{display:flex;flex-direction:column;align-items:flex-start;margin:0 0 10px}
-.msg:last-child{margin-bottom:0}
-.msg.own{align-items:flex-end}
-.msg-h{font-size:12px;color:var(--muted);margin:0 4px 2px;display:flex;gap:8px;align-items:center}
-.msg-h b{color:var(--ink);font-size:13px}
-.bubble{max-width:85%;background:#fff;border:1px solid var(--line);border-radius:4px 16px 16px 16px;padding:8px 12px}
-.msg.own .bubble{background:var(--accent);border-color:var(--accent);color:#fff;border-radius:16px 4px 16px 16px}
-.msg.own .bubble .ment{color:#fff;text-decoration:underline}
-.msg.own .about{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35)}
-.msg-t{white-space:pre-wrap;word-break:break-word;font-size:15px}
-.about + .msg-t{margin-top:4px}
-.date-btns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
-.date-btns button{font-size:14px;padding:8px 12px}
-.date-done{font-size:12px;color:var(--muted);margin-top:6px}
-.msg.unread .bubble{background:var(--warn-bg);border-color:#f0d9a6}
-.msg.tome .bubble{border:2px solid #e08a00}
-.msg.dim{opacity:.6}
-.msg.focus .bubble{box-shadow:0 0 0 3px #2e9e6b}
-.board-focus .linkbtn{white-space:nowrap}
-.board-focus{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#ecf7f1;border:2px solid #2e9e6b;border-radius:10px;padding:8px 10px;margin:0 0 8px;font-size:14px}
-.newmark{font-size:10px;font-weight:800;color:#fff;background:var(--alert);border-radius:4px;padding:0 4px}
-.ment{font-weight:800;color:var(--accent)}
-.ment.to-me{background:#ffe3a3;color:var(--ink);border-radius:4px;padding:0 2px}
-#logModal{z-index:36}
-.logdlg{display:flex;flex-direction:column;padding:0;max-height:85vh}
-.logdlg-h{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px 10px;border-bottom:1px solid var(--line)}
-.xbtn{background:var(--soft);color:var(--ink);border:none;border-radius:999px;width:36px;height:36px;padding:0;font-size:16px;flex:0 0 auto}
-#logBody{overflow:auto;padding:10px 18px 18px;-webkit-overflow-scrolling:touch}
-.log{border-top:1px solid var(--line);padding:10px 0;font-size:14px}
-.log:first-child{border-top:none;padding-top:0}
-.log-h{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted)}
-.log-h b{color:var(--ink);font-size:14px}
-.log .kind{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:0 6px;margin-right:6px;color:#fff}
-.kind.add{background:var(--ok)}.kind.edit{background:var(--warn)}.kind.delete{background:var(--alert)}
-.log ul{margin:4px 0 0;padding-left:18px}
-.log del{color:var(--muted)}
-.about{display:inline-block;font-size:12px;font-weight:700;color:var(--accent);background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-top:4px}
-.dot{position:absolute;top:-2px;right:calc(50% - 30px);min-width:18px;font-size:11px;line-height:18px;border-radius:9px;background:var(--alert);color:#fff;padding:0 5px;text-align:center}
-#navBoard{position:relative}
-.pop{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--alert);color:#fff;font-size:13px;font-weight:700;border-radius:10px;padding:6px 12px;box-shadow:0 4px 12px rgba(23,33,43,.25);animation:popin .3s ease-out}
-.pop::after{content:"";position:absolute;top:100%;left:50%;margin-left:-6px;border:6px solid transparent;border-top-color:var(--alert)}
-.dot.to-me,.pop.to-me{background:#e08a00}
-.pop.to-me::after{border-top-color:#e08a00}
-@keyframes popin{from{opacity:0;transform:translate(-50%,6px)}to{opacity:1;transform:translate(-50%,0)}}
-.breakdown{margin-top:14px}
-.breakdown summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--accent);padding:6px 0}
-.tag{display:inline-block;font-size:11px;font-weight:700;color:var(--warn);border:1px solid #f0d9a6;background:var(--warn-bg);border-radius:6px;padding:0 6px;margin-left:4px;vertical-align:1px}
-.amt-row{display:flex;gap:8px;align-items:stretch}
-.amt-row input{flex:1;min-width:0}
-.amt-row select{flex:0 0 auto;width:auto;max-width:42%;font-size:16px;padding:0 8px;border:1px solid var(--line, #cfd8dc);border-radius:10px;background:#fff;color:inherit}
-.exp-amount.pend{color:var(--warn);font-size:14px}
-.pend-note{background:var(--warn-bg);border:1px solid #f0d9a8;border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:14px}
-.grade{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;margin-right:4px;color:#fff;vertical-align:1px}
-.grade.g-4{background:#1c7c54}.grade.g-3{background:#2e7fa0}.grade.g-2{background:#c48a1a}.grade.g-1{background:#bd5146}
-.later-tip{margin-top:10px;padding-top:8px;border-top:1px dashed #e6cf9a;font-size:14px}
-.mode-tg{display:flex;gap:8px;align-items:flex-start;background:var(--soft);border-radius:10px;padding:8px 10px;margin:0 0 10px;font-size:14px;font-weight:600}
-.mode-tg input{margin-top:3px;flex:0 0 auto}
-#formSec.later .std-only{display:none}
-#formSec.later #photoBox:not(.hidden){display:flex}
-.cur-h{margin:14px 0 2px;font-weight:800;font-size:14px;color:#24566e}
+/* お知らせ */
+.banner{margin:12px 20px 0;border-radius:14px;padding:12px 14px;font-size:13px}
+.banner.warn{background:#fff6d6;border:1px solid #ecd48a}
+.banner.alert{background:var(--hot-soft);color:var(--hot);font-weight:700}
+.banner label{display:flex;gap:8px;align-items:center;margin-top:6px}
+.toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:14px;font-size:13px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;width:max-content;max-width:calc(100vw - 32px);text-align:center}
+.toast.show{opacity:1}
+/* 割り勘の一覧（最初のページ） */
+#top{max-width:640px;margin:0 auto;min-height:100%}
+#top .hd{display:flex;align-items:center;justify-content:space-between;padding:calc(20px + env(safe-area-inset-top)) 20px 20px}
+#top h1{margin:0;font-size:20px}
+#top h2{margin:0 0 4px;font-size:20px}
+.top-b{padding:24px 20px 40px;display:flex;flex-direction:column;gap:32px}
+.hist{display:flex;align-items:center;gap:8px;min-height:76px;border-bottom:1px solid var(--line)}
+.hist a{flex:1;min-width:0;padding:10px 0;color:var(--ink);text-decoration:none;font-size:13px}
+.hist a b{display:block;font-size:16px;overflow-wrap:anywhere}
+.hist i{display:inline-block;width:10px;height:10px;border-radius:999px;margin-right:6px}
+@media (prefers-reduced-motion:no-preference){.exp{transition:background .4s,box-shadow .4s}}
 </style>
 </head>
 <body>
-<main>
-<a class="backlink hidden" id="backLink" href="./">‹ 割り勘の一覧</a>
-<div class="titlerow"><h1>割り勘・精算</h1><button type="button" class="helpbtn" id="helpBtn" aria-label="使い方">？</button></div>
-<p class="lead" id="lead">旅行中の立て替えを記録して、最後に誰が誰にいくら払うかを計算します。</p>
-
-<div class="tripname hidden" id="tripName"><b id="tripTitle"></b><span class="badge" id="tripBadge"></span><button type="button" class="linkbtn" id="renameBtn">名前を変える</button></div>
-<a class="shiori-link hidden" id="shioriLink" href="#">📖 この旅のしおりを見る</a>
-<div id="modeBanner"></div>
-<div class="banner ok hidden" id="lockBanner"><b>精算完了</b>：支払いとメンバーは変更できません。直すときは、下の「精算が終わったら」で「精算中に戻す」を押してください。</div>
-
-<section id="histSec" class="hidden">
-  <h2>このスマホで開いた割り勘</h2>
-  <div id="histBody"></div>
-  <p class="note">このスマホで作った・開いたことのある割り勘です。送られてきたURLを一度開くと、ここに表示されます。別のスマホやパソコンでは、もう一度URLから開いてください。「一覧から外す」を押しても、データは消えません。</p>
-</section>
-
-<!-- 合言葉がないとき -->
-<section id="noKey" class="hidden">
-  <h2>新しい割り勘を作る</h2>
-  <p class="note" style="margin-top:0">旅行ごとに専用のページ（URL）を作り、メンバーに送って一緒に使います。<br>友だちから届いたURLで開いたのにこの画面が出たときは、URLが途中で切れていないか確かめてください。</p>
-  <label for="newName">旅行の名前</label>
-  <input type="text" id="newName" maxlength="40" placeholder="例：2026年11月 福岡">
-  <button id="newKeyBtn" class="wide">作る</button>
-</section>
-<div id="app" class="hidden">
-  <!-- 入力者（2回目以降はこの1行だけ） -->
-  <div class="mebar" id="meBar"><span id="meName"></span><button type="button" class="linkbtn" id="meChange">変更</button></div>
-
-  <!-- 精算結果 -->
-  <!-- ほかの人による変更のお知らせ -->
-  <div class="changes hidden" id="changesBox"></div>
-
-  <section id="resultSec">
-    <h2>精算結果</h2>
-    <div id="resultBody"></div>
-  </section>
-
-  <!-- 一覧 -->
-  <section id="listSec">
-    <div class="sheet-head" style="margin-bottom:10px"><h2>支払いの一覧</h2><button type="button" class="sub small" id="histAllBtn">🕘 変更履歴</button></div>
-    <div id="listBody"></div>
-  </section>
-
-  <!-- 精算の相談 -->
-  <section id="boardSec">
-    <h2>精算の相談</h2>
-    <p class="note" style="margin-top:0">「この支払い、誰の分？」など精算の話をここに書けます。ふだんの連絡はLINEなどで。</p>
-    <div id="boardFocus" class="board-focus hidden"></div>
-    <div id="boardBody"><p class="empty">読み込み中…</p></div>
-    <form id="boardForm" autocomplete="off" style="margin-top:12px">
-      <label for="bExp" style="margin-top:0">どの支払いの話？</label>
-      <select id="bExp"><option value="">支払いを選ばない（全体の話）</option></select>
-      <textarea id="bText" maxlength="300" rows="2" placeholder="メッセージ（300文字まで）" required></textarea>
-      <div class="quick" id="bMention"></div>
-      <button type="submit" id="bSend" class="wide" style="margin-top:8px">送る</button>
-    </form>
-  </section>
-
-  <!-- メンバー -->
-  <section id="memberSec">
-    <h2>メンバー</h2>
-    <div class="chips" id="memberChips"></div>
-    <form id="memberForm" class="row" style="margin-top:12px" autocomplete="off">
-      <div><input type="text" id="mName" maxlength="20" placeholder="名前（20文字まで）" required></div>
-      <button type="submit" class="shrink">追加</button>
-    </form>
-    <p class="note" id="memberNote">支払いに使われているメンバーは削除できません。</p>
-  </section>
-
-  <!-- 精算が終わったら -->
-  <section id="endSec">
-    <h2>精算が終わったら</h2>
-    <p class="note" style="margin-top:0" id="endNote">お金のやりとりが終わったら「精算完了にする」を押してください。レシート写真が必要な人は、先にまとめてダウンロードしておいてください。</p>
-    <button class="wide" id="settleBtn">精算完了にする</button>
-    <button class="sub wide" id="zipBtn" style="margin-top:8px">レシート写真をまとめてダウンロード（ZIP）</button>
-    <button class="sub wide" id="csvBtn" style="margin-top:8px">自分の負担分を表でダウンロード（家計用CSV）</button>
-    <p class="note"><a href="./" style="color:var(--accent)">ほかの割り勘を見る・新しく作る</a></p>
-  </section>
-
-  <!-- 共有 -->
-  <section id="shareSec">
-    <h2>このページを共有する</h2>
-    <div class="banner warn" style="margin:0 0 10px"><b>⚠ 旅行メンバーにだけ送ってください</b><br>このURLを知っている人は、誰でも見たり書き込んだりできます。XやInstagramなどに投稿せず、LINEのトークなどでメンバーにだけ送ってください。</div>
-    <div class="urlbox" id="shareUrl"></div>
-    <div class="row"><button id="shareBtn">共有する</button><button class="sub" id="copyBtn">URLをコピー</button></div>
-  </section>
+<!-- 割り勘の一覧（合言葉がないとき） -->
+<div id="top" class="hidden">
+  <header class="hd"><h1>割り勘</h1><button type="button" class="round" id="topHelpBtn" aria-label="使い方">？</button></header>
+  <div class="top-b">
+    <section id="histSec" class="hidden"><h2>このスマホで開いた割り勘</h2><div id="histBody"></div></section>
+    <section class="stack" id="noKey">
+      <h2>新しい割り勘を作る</h2>
+      <input type="text" id="newName" maxlength="40" aria-label="旅行の名前" placeholder="旅行の名前（例：2026年11月 福岡）">
+      <button type="button" id="newKeyBtn" class="btn">作る</button>
+      <p class="note sub">友だちから届いたURLで開いたのにこの画面が出たときは、URLが途中で切れていないか確かめてください。</p>
+    </section>
+  </div>
 </div>
-<p class="note" style="text-align:center">版 2026-11-18d</p>
-</main>
 
-<nav class="bottom" id="nav">
-  <a href="#" data-go="resultSec">精算結果</a>
-  <a href="#" data-go="listSec">一覧</a>
-  <a href="#" data-go="boardSec" id="navBoard">相談</a>
-  <a href="#" data-go="memberSec">メンバー</a>
-  <a href="#" data-go="endSec">精算完了</a>
-</nav>
-<!-- 支払いの入力（＋ボタンから下に開く） -->
-<div class="overlay sheet hidden" id="sheet">
-  <section class="sheet-body" id="formSec">
-    <div class="sheet-head"><h2 id="formTitle">支払いを追加</h2><button type="button" class="linkbtn" id="sheetClose">閉じる</button></div>
+<div id="app" class="shell hidden" data-tab="home">
+  <div id="scr">
+    <header class="hd" id="hd">
+      <div class="hd-top">
+        <a class="round" id="backLink" href="./" aria-label="割り勘の一覧にもどる"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+        <h1><button type="button" id="renameBtn" aria-label="旅行の名前を変える"><span id="tripTitle"></span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button></h1>
+        <button type="button" class="round" id="helpBtn" aria-label="使い方">？</button>
+        <button type="button" class="round" id="shareOpen" aria-label="共有する"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 13v7h14v-7"/></svg></button>
+        <button type="button" class="round" id="menuBtn" aria-label="メニュー"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      </div>
+      <div class="hd-st">
+        <div class="steps" id="steps" role="img"></div>
+        <button type="button" id="backBtn" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>ステータスを戻す</span></button>
+      </div>
+      <div id="hero"></div>
+    </header>
+    <div id="modeBanner"></div>
+    <main class="panel" id="pHome"><p class="empty">読み込み中…</p></main>
+    <main class="panel" id="pList"></main>
+    <main class="panel" id="pChat">
+      <div id="boardFocus" class="hidden"></div>
+      <div id="boardBody"><p class="empty">読み込み中…</p></div>
+      <form id="boardForm" autocomplete="off">
+        <div class="b-row"><select id="bExp" aria-label="どの支払いの話？"><option value="">どの支払いの話？</option></select><div id="bMention"></div></div>
+        <div class="b-in"><textarea id="bText" aria-label="メッセージ" maxlength="300" rows="1" placeholder="メッセージ（300文字まで）" required></textarea><button type="submit" id="bSend" class="btn">送る</button></div>
+      </form>
+    </main>
+  </div>
+  <div id="addBar"><button type="button" class="btn" id="addBtn">＋ 支払いを追加</button></div>
+  <nav class="bottom" id="nav">
+    <button type="button" data-tab="home"><span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg></span>精算</button>
+    <button type="button" data-tab="list"><span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></span>支払い</button>
+    <button type="button" data-tab="chat"><span id="navBoard"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg></span>相談</button>
+  </nav>
+</div>
+
+<!-- 支払いの入力 -->
+<div class="ov hidden" id="sheet">
+  <section class="sh" id="formSec" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+    <div class="form-h"><div class="ti" id="formTitle">支払いを追加</div><button type="button" class="txt" id="sheetClose">閉じる</button></div>
     <form id="expForm" autocomplete="off">
-      <label class="mode-tg" id="modeTg"><input type="checkbox" id="laterMode">写真だけで入力する（金額・日付・内容は、あとでおてつだいAIが写真から読み取ります。精度：最高）</label>
-      <div class="std-only">
-      <label for="fAmount">金額</label>
-      <div class="amt-row"><input type="text" id="fAmount" class="big" inputmode="numeric" placeholder="3000"><select id="fCur" aria-label="通貨"></select></div>
+      <label class="mode-tg" id="modeTg"><input type="checkbox" id="laterMode"><span><b>写真だけで入力する</b><br>金額・日付・内容は、あとでおてつだいAIが写真から読み取ります（精度：最高）</span></label>
+      <div class="std-only"><div><label class="lb" for="fAmount">金額</label>
+        <div class="amt-row"><input type="text" id="fAmount" inputmode="numeric" placeholder="3000"><select id="fCur" aria-label="通貨"></select></div></div></div>
+      <div class="two">
+        <button type="button" class="btn soft" id="camBtn">レシートを撮る</button>
+        <label for="picInput" class="btn soft" id="picBtn">写真から選ぶ</label>
       </div>
-      <div class="row" style="margin-top:8px">
-        <button type="button" class="btnlike" id="camBtn">📷 レシートを撮る</button>
-        <label for="picInput" class="btnlike" id="picBtn">🖼 写真から選ぶ</label>
-      </div>
-      <input type="file" id="camInput" accept="image/*" capture="environment" class="visually-hidden">
+      <input type="file" id="camInput" accept="image/*" capture="environment" class="visually-hidden" tabindex="-1" aria-hidden="true">
       <input type="file" id="picInput" accept="image/*" class="visually-hidden">
-      <div id="ocrBox" class="ocr hidden"></div>
+      <div id="ocrBox" class="ocr hidden" role="status"></div>
       <div id="photoBox" class="photo hidden"><img id="photoThumb" alt="レシート写真"><label class="std-only"><input type="checkbox" id="fKeepPhoto" checked>この写真を保存する</label></div>
       <div class="std-only">
-      <label for="fTitle">内容</label>
-      <input type="text" id="fTitle" maxlength="50" placeholder="例：昼食、ガソリン、駐車場">
-      <div class="quick" id="titleChips"></div>
-      <div class="summary"><span id="sumText"></span><button type="button" class="linkbtn" id="detailBtn">変更</button></div>
+        <div><label class="lb" for="fTitle">内容</label>
+          <input type="text" id="fTitle" maxlength="50" placeholder="例：昼食、ガソリン、駐車場" style="margin-top:4px">
+          <div class="quick" id="titleChips"></div></div>
+        <div class="summary"><span id="sumText"></span><button type="button" class="txt" id="detailBtn">変更</button></div>
       </div>
       <div id="details" class="hidden">
-        <div class="row">
-          <div>
-            <label for="fPayer">払った人</label>
-            <select id="fPayer" required></select>
-          </div>
-          <div class="std-only">
-            <label for="fDate">日付</label>
-            <input type="date" id="fDate" required>
-          </div>
+        <div class="two">
+          <label class="lb">払った人<select id="fPayer" required></select></label>
+          <label class="lb std-only">日付<input type="date" id="fDate" required></label>
         </div>
-        <label>誰の分か <button type="button" class="linkbtn" id="allBtn">今いるメンバーを全員選択</button></label>
-        <div class="checks" id="partsBox"><label class="all-chip"><input type="checkbox" id="fAll" checked>全員</label><span id="fParts" style="display:contents"></span></div>
-        <p class="note" id="allNote"></p>
+        <div><div class="lb">誰の分か</div>
+          <div class="checks" id="partsBox"><label class="all-chip"><input type="checkbox" id="fAll" checked>全員</label><span id="fParts" style="display:contents"></span></div>
+          <p class="note" id="allNote" style="margin-top:6px"></p></div>
       </div>
-      <p class="note std-only" id="perHead"></p>
-      <p class="note hidden" id="laterNote" style="margin:12px 0 0">金額だけあとで写真から入ります。払った人と誰の分は、上の内容で今決まります（違えば「変更」）。</p>
-      <div class="row" style="margin-top:12px">
-        <button type="submit" id="saveBtn">追加する</button>
-        <button type="button" class="sub shrink hidden" id="cancelEdit">やめる</button>
-      </div>
+      <p class="note" id="perHead"></p>
+      <p class="note hidden" id="laterNote"></p>
+      <button type="submit" class="btn" id="saveBtn">追加する</button>
     </form>
   </section>
 </div>
-<button type="button" class="fab hidden" id="fab">＋ 支払追加</button>
-<div class="overlay hidden" id="whoModal">
-  <div class="dialog">
-    <div class="titlerow"><div class="dialog-h">あなたは誰？</div><button type="button" class="helpbtn mini" id="whoHelpBtn" aria-label="説明">？</button></div>
-    <div class="who-help hidden" id="whoHelp">間違えて選んでしまっても、あとから画面上の「変更」で選び直せます。</div>
-    <p class="note" style="margin:6px 0 0">選んだ名前はこのスマホに記憶され、支払いを入れるときの「払った人」になります。次からは聞かれません。</p>
-    <div class="chips" id="whoChips" style="margin-top:12px"></div>
-    <label for="whoName" id="whoNameLabel">リストにないときは、名前を入力</label>
-    <form class="row" id="whoForm" autocomplete="off">
-      <div><input type="text" id="whoName" maxlength="20" placeholder="名前（20文字まで）"></div>
-      <button type="submit" class="shrink">これが自分</button>
-    </form>
-    <button type="button" class="linkbtn" id="whoSkip" style="display:block;margin:14px auto 0">あとで（見るだけ）</button>
+
+<div class="ov hidden" id="whoModal"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="whoT">
+  <div class="ti" id="whoT">あなたは誰？</div>
+  <div class="scroll who-g" id="whoChips"></div>
+  <p class="note sub" id="whoNote">このスマホに記憶されます。あとから、画面の上の名前を押すと選び直せます。</p>
+  <button type="button" class="btn soft" id="whoRen"></button>
+  <button type="button" class="btn soft" id="whoAdd"></button>
+  <button type="button" class="btn soft" id="whoSkip">あとで（見るだけ）</button>
+</div></div>
+
+<div class="ov hidden" id="addModal"><form class="sh" id="addForm" role="dialog" aria-modal="true" autocomplete="off">
+  <label class="ti" for="aName" id="addT">メンバーを追加</label>
+  <input type="text" id="aName" maxlength="20" placeholder="名前（20文字まで）">
+  <div class="err" id="addErr" role="alert"></div>
+  <p class="note" id="addNote">「全員」の支払いは、追加した人も入れて割り直します。</p>
+  <button type="submit" class="btn">追加する</button>
+  <button type="button" class="btn soft" data-close>やめる</button>
+</form></div>
+
+<div class="ov hidden" id="renModal"><form class="sh" id="renForm" role="dialog" aria-modal="true" autocomplete="off">
+  <label class="ti" for="rName" id="renT"></label>
+  <input type="text" id="rName" maxlength="20">
+  <div class="err" id="renErr" role="alert"></div>
+  <p class="note">これまでの支払いや相談の名前も、まとめて変わります。</p>
+  <button type="submit" class="btn">変える</button>
+  <button type="button" class="btn soft" data-close>やめる</button>
+</form></div>
+
+<div class="ov hidden" id="nameModal"><form class="sh" id="nameForm" role="dialog" aria-modal="true" autocomplete="off">
+  <label class="ti" for="tName">旅行の名前</label>
+  <input type="text" id="tName" maxlength="40">
+  <button type="submit" class="btn">変える</button>
+  <button type="button" class="btn soft" data-close>やめる</button>
+</form></div>
+
+<div class="ov hidden" id="memModal"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="memT">
+  <div class="ti" id="memT">メンバー管理</div>
+  <div class="scroll" id="memberList"></div>
+  <form class="add-row" id="memberForm" autocomplete="off"><input type="text" id="mName" maxlength="20" aria-label="追加する人の名前" placeholder="追加する人の名前"><button type="submit" class="btn">追加</button></form>
+  <div class="err" id="memErr" role="alert"></div>
+  <button type="button" class="btn soft" data-close>閉じる</button>
+</div></div>
+
+<div class="ov hidden" id="menuModal"><div class="sh" role="dialog" aria-modal="true" aria-label="メニュー">
+  <div>
+    <button type="button" class="mi" id="memBtn">メンバー管理<small>追加と削除</small></button>
+    <a class="mi hidden" id="shioriLink" href="#">旅のしおり</a>
+    <button type="button" class="mi" id="zipBtn">レシート写真を保存<small>全員分をまとめて</small></button>
+    <button type="button" class="mi" id="csvBtn">家計用CSVを保存<small>自分の負担分だけ</small></button>
   </div>
-</div>
-<div class="overlay hidden" id="guideModal">
-  <div class="dialog guide">
-    <div class="logdlg-h"><div class="dialog-h">使い方</div><button type="button" class="xbtn" id="guideClose" aria-label="閉じる">✕</button></div>
-    <div id="guideBody"></div>
-    <button type="button" class="wide" id="guideOk" style="margin-top:16px">わかった</button>
-  </div>
-</div>
-<div class="overlay hidden" id="logModal">
-  <div class="dialog logdlg">
-    <div class="logdlg-h"><div class="dialog-h" id="logTitle">変更履歴</div><button type="button" class="xbtn" id="logClose" aria-label="閉じる">✕</button></div>
-    <div id="logBody"></div>
-  </div>
-</div>
-<div class="overlay hidden" id="viewer">
-  <div class="dialog">
-    <div class="dialog-h" id="viewerTitle"></div>
-    <div id="viewerBody" style="margin-top:10px"></div>
-    <a class="hidden" id="viewerDl" download><button type="button" class="wide">この写真をダウンロード</button></a>
-    <button type="button" class="linkbtn" id="viewerClose" style="display:block;margin:12px auto 0">閉じる</button>
-  </div>
-</div>
+  <p class="note sub">版 2026-12-31a</p>
+  <button type="button" class="btn soft" data-close>閉じる</button>
+</div></div>
+
+<div class="ov hidden" id="shareModal"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="shareT">
+  <div class="ti" id="shareT">メンバーに送る</div>
+  <div class="caution"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22.5 21H1.5z" fill="#e0a100" stroke="#e0a100" stroke-width="2" stroke-linejoin="round"/><path d="M12 9.5v5.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="18" r="1.3" fill="#fff"/></svg><div><b>共有するときの注意</b><br>URLを知っている人は、だれでも見たり書き込んだりできます。SNSなどには載せないように注意してね。</div></div>
+  <button type="button" class="btn" id="shareBtn">LINEなどで送る</button>
+  <button type="button" class="btn soft" id="copyBtn">URLをコピー</button>
+  <button type="button" class="btn soft" data-close>閉じる</button>
+</div></div>
+
+<div class="ov hidden" id="guideModal"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="guideT">
+  <div class="ti" id="guideT">使い方</div>
+  <div class="scroll" id="guideBody"></div>
+  <button type="button" class="btn soft" id="guideMore"></button>
+  <button type="button" class="btn" id="guideOk" data-close>閉じる</button>
+</div></div>
+
+<div class="ov hidden" id="logModal"><div class="sh" role="dialog" aria-modal="true" aria-labelledby="logTitle">
+  <div class="ti" id="logTitle">変更履歴</div>
+  <div class="scroll" id="logBody"></div>
+  <button type="button" class="btn soft" id="logClose" data-close>閉じる</button>
+</div></div>
+
+<div class="ov pop hidden" id="viewer"><div role="dialog" aria-modal="true" aria-labelledby="viewerTitle">
+  <div class="ti" id="viewerTitle"></div>
+  <div id="viewerBody"></div>
+  <a class="btn hidden" id="viewerDl" download style="display:flex;align-items:center;justify-content:center;text-decoration:none">この写真をダウンロード</a>
+  <button type="button" class="btn soft" id="viewerClose" data-close>閉じる</button>
+</div></div>
+
+<div class="ov pop hidden" id="pop" style="z-index:45"><div role="alertdialog" aria-modal="true" aria-labelledby="popT">
+  <div class="ti" id="popT"></div><div id="popB"></div><div class="stack" id="popA"></div>
+</div></div>
+
 <div class="camview hidden" id="camView">
   <video id="camVideo" playsinline autoplay muted></video>
   <div class="cambar">
-    <button type="button" class="sub" id="camCancel">やめる</button>
+    <button type="button" class="btn soft" id="camCancel">やめる</button>
     <button type="button" class="shutter" id="camShot" aria-label="撮影"></button>
     <span style="width:72px"></span>
   </div>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script type="module">
 // ===== Firebase の設定値（コンソールの firebaseConfig をここに貼る）=====
@@ -508,6 +542,9 @@ async function firestoreStore(key) {
     subscribeMeta(cb) { fs.onSnapshot(meta, d => cb(d.exists() ? d.data() : null), err => console.warn('meta', err?.code)); },
     createMeta: name => fs.setDoc(meta, { name, status: 'active', createdAt: fs.serverTimestamp(), updatedAt: fs.serverTimestamp() }),
     updateMeta: d => fs.updateDoc(meta, { ...d, updatedAt: fs.serverTimestamp() }),
+    // いちばん新しい中身を読んでから書く（段階と済みの印）。fn が null を返したら何も変えない
+    txMeta: fn => fs.runTransaction(db, async tx => { const d = await tx.get(meta), p = d.exists() ? fn(d.data()) : null; if (p) tx.update(meta, { ...p, updatedAt: fs.serverTimestamp() }); }),
+    renameMember: (id, name) => fs.updateDoc(fs.doc(mCol, id), { name }),
     // IDを先に決めて、保存の完了を待たずに画面へ反映できるようにする
     addMember: (name, order) => { const ref = fs.doc(mCol); return { id: ref.id, done: fs.setDoc(ref, { name, order, createdAt: fs.serverTimestamp() }) }; },
     deleteMember: id => fs.deleteDoc(fs.doc(mCol, id)),
@@ -548,6 +585,8 @@ function localStore(key) {
     subscribeMeta(cb) { mcbs.push(cb); setTimeout(() => cb(load().meta || null), 0); },
     createMeta: name => mut(s => { s.meta = { name, status: 'active', createdAt: Date.now(), updatedAt: Date.now() }; }),
     updateMeta: d => mut(s => { s.meta = { ...s.meta, ...d, updatedAt: Date.now() }; }),
+    txMeta: fn => mut(s => { const p = s.meta ? fn(s.meta) : null; if (p) s.meta = { ...s.meta, ...p, updatedAt: Date.now() }; }),
+    renameMember: (mid, name) => mut(s => { s.members[mid].name = name; }),
     addMember: (name, order) => { const k = id(); return { id: k, done: mut(s => { s.members[k] = { name, order, createdAt: Date.now() }; }) }; },
     deleteMember: mid => mut(s => { delete s.members[mid]; }),
     restoreExpense: (eid, d) => mut(s => { s.expenses[eid] = { ...d, createdAt: Date.now(), updatedAt: Date.now() }; }),
@@ -601,24 +640,89 @@ function settle(members, expenses) {
 // ----- 画面 -----
 let store, key, members = [], expenses = [], editingId = null;
 const meKey = () => 'warikan-me-' + key;
-const AUTO_ID = 'auto';   // 写真から金額を読み取って直したときの名前（相談ボード・履歴に出る）
+const AUTO_ID = 'auto';   // 写真から金額を読み取って直したときの名前（相談・履歴に出る）
 const nameOf = id => id === AUTO_ID ? 'おてつだいAI' : members.find(m => m.id === id)?.name ?? '（削除済み）';
-
-function render() {
-  $('lockBanner').classList.toggle('hidden', !locked());
-  $('whoForm').classList.toggle('hidden', locked());   // 精算完了のあとは新しいメンバーを作れない
-  $('fab').classList.toggle('hidden', locked() || !key);
-  members.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.id).localeCompare(b.id));
-  expenses.sort((a, b) => String(b.date).localeCompare(String(a.date)) || (tsNum(b.createdAt) - tsNum(a.createdAt)));
-  computeChanges(); renderWho(); renderMembers(); renderFormOptions(); renderChanges(); renderList(); renderResult(); renderBoard();
-}
+const meId = () => { const me = lsGet(meKey()); return members.some(m => m.id === me) ? me : ''; };
 const tsNum = t => t == null ? Date.now() : typeof t === 'number' ? t : t.toMillis ? t.toMillis() : 0;
 
-// 管理画面から開いたとき（#k=…&from=admin）は、このスマホの一覧に入れず、名前も聞かない
-const fromAdmin = new URLSearchParams(location.hash.slice(1)).get('from') === 'admin';
+// アイコン
+const ic = (d, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = { down: ic('<path d="M6 9l6 6 6-6"/>', 16), next: ic('<path d="M9 6l6 6-6 6"/>', 18), plus: ic('<path d="M12 5v14M5 12h14"/>', 18), clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 18), chat: ic('<path d="M4 5h16v11H10l-5 4v-4H4z"/>'),
+  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l5 5 9-11"/></svg>' };
+
+// 人ごとの色つきアイコン。色は追加した順（order）で決め、だれかを削除してもほかの人の色は変わらない
+const PALETTE = ['#ff9f90', '#c0a8ff', '#74d6c4', '#ffb84d', '#8fbcff', '#ff9fd0', '#bcd957', '#d9b08c'];
+const colorOf = id => { if (id === AUTO_ID) return '#dbe2ec'; const m = members.find(x => x.id === id); return m ? PALETTE[(Math.max(1, m.order || 1) - 1) % PALETTE.length] : '#e6e8ec'; };
+// ふだんは頭の1文字。同じ字で始まる人がいるときだけ、ちがう字を足して2文字にする
+function initialOf(id) {
+  if (id === AUTO_ID) return 'AI';
+  const m = members.find(x => x.id === id); if (!m) return '？';
+  const c = Array.from(m.name), same = members.filter(x => x.id !== id).map(x => Array.from(x.name)).filter(x => x[0] === c[0]);
+  if (!same.length) return c[0];
+  const k = c.findIndex((x, i) => i && same.every(o => o[i] !== x));
+  return c[0] + (c[k > 0 ? k : 1] || '');
+}
+const avatar = (id, cls = '') => `<span class="av ${cls}" style="background:${colorOf(id)}" aria-hidden="true">${esc(initialOf(id))}</span>`;
+
+// 下から出る画面（.ov）と、まん中の小窓
+const openOv = id => $(id).classList.remove('hidden');
+const closeOv = id => $(id).classList.add('hidden');
+let popDone = null;
+// 小窓を出して、押したボタンの番号（0から）を返す。閉じただけなら -1
+function pop(title, html, btns) {
+  if (popDone) popDone(-1);
+  $('popT').textContent = title; $('popB').innerHTML = html; $('popB').classList.toggle('hidden', !html);
+  $('popA').innerHTML = btns.map(([t, c], i) => `<button type="button" class="btn ${c || ''}" data-i="${i}">${esc(t)}</button>`).join('');
+  openOv('pop');
+  return new Promise(ok => {
+    popDone = i => { popDone = null; closeOv('pop'); ok(i); };
+    $('popA').querySelectorAll('button').forEach(b => b.onclick = () => popDone(+b.dataset.i));
+    $('popA').querySelector('button').focus({ preventScroll: true });
+  });
+}
+const tell = (title, text = '') => !text && title.length > 24 ? tell('お知らせ', title) : pop(title, esc(text).replace(/\n/g, '<br>'), [['閉じる', 'soft']]);
+const ask = async (title, html, yes, no = 'やめる', cls = '') => await pop(title, html, [[yes, cls], [no, 'soft']]) === 0;
+
+// ----- 3つのタブ -----
+const curTab = () => $('app').dataset.tab;
+function setTab(t) {
+  $('app').dataset.tab = t;
+  $('nav').querySelectorAll('[data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-current', b.dataset.tab === t ? 'page' : 'false'); });
+  if (t === 'chat') { const bb = $('boardBody'); bb.scrollTop = bb.scrollHeight; }
+}
+function flashExp(id) {
+  setTab('list');
+  const el = $('exp-' + id); if (!el) return;
+  el.scrollIntoView({ block: 'center' }); el.classList.add('flash');
+  setTimeout(() => $('exp-' + id)?.classList.remove('flash'), 2500);
+}
+
+// ----- いまの段階（記録中 → 精算中 → 完了）-----
+const STAGES = ['active', 'paying', 'settled'], STAGE_NAME = { active: '記録中', paying: '精算中', settled: '完了' };
+const TONE = { active: '#cfe3fb', paying: '#ffdf6b', settled: '#a8e4c6' };
+let tripMeta = null;
+const stage = () => STAGES.includes(tripMeta?.status) ? tripMeta.status : 'active';
+// 支払いとメンバーを変えられるのは記録中だけ（相談と、自分の名前の変更はいつでもできる）
+const locked = () => stage() !== 'active';
+
+// 通貨ごとに別々に精算する（為替レートは使わない）。円が先、ほかは使われた順
+// G = 通貨ごとの計算、T = 送金の一覧。済みの印（tripMeta.paid）は送金1件ごと。金額が変われば key も変わるので、古い印は効かない
+let G = [], T = [];
+function calc() {
+  const ex = expenses.filter(e => !isPending(e));
+  const curs = [...new Set(ex.map(curOf))].sort((a, b) => (a === 'JPY' ? -1 : 0) - (b === 'JPY' ? -1 : 0));
+  if (!curs.length) curs.push('JPY');
+  G = curs.map(cur => { const list = ex.filter(e => curOf(e) === cur); return { cur, list, f: n => fmtMoney(n, cur), sum: list.reduce((s, e) => s + e.amount, 0), ...settle(members, list) }; });
+  const paid = tripMeta?.paid || {}, fin = stage() === 'settled';
+  T = G.flatMap(g => g.transfers.map(t => { const k = [t.from, t.to, g.cur, t.amount].join('>'); return { ...t, key: k, cur: g.cur, f: g.f, mark: paid[k] || null, done: !locked() ? false : fin || !!paid[k] }; }));
+}
+const netOf = (g, id) => g.bal[id] ? g.bal[id].paid - g.bal[id].owe : 0;
+const totalText = () => G.map(g => g.f(g.sum)).join('・');
+
+const fromAdmin = new URLSearchParams(location.hash.slice(1)).get('from') === 'admin';   // 管理画面から開いたときは、このスマホの一覧に入れず、名前も聞かない
 // 管理画面から開いたときだけ「履歴を残さない」を選べる（初めは残さない）。変更履歴と「修正：」の名前を残さない
 let quiet = fromAdmin && lsGet('warikan-admin-quiet') !== '0';
-// しおりから開いたとき（#k=…&s=trips-live/…/）は、しおりへ戻るリンクを出す。リンク先は自分のしおりサイトだけ
+// しおりから開いたとき（#k=…&s=trips-live/…/）は、メニューにしおりへのリンクを出す。リンク先は自分のしおりサイトだけ
 const SHIORI_RE = /^(trips|trips-live)\/[A-Za-z0-9-]+\/$/;
 const shioriKey = () => 'warikan-shiori-' + key;
 function shioriPath() {
@@ -628,35 +732,215 @@ function shioriPath() {
   return saved && SHIORI_RE.test(saved) ? saved : '';
 }
 const cleanUrl = () => { const s = shioriPath(); return location.origin + location.pathname + '#k=' + key + (s ? '&s=' + s : ''); };
-let whoSkipped = fromAdmin;
-function renderWho() {
-  const me = lsGet(meKey());
-  const meOk = members.some(m => m.id === me);
-  $('meName').innerHTML = meOk ? `<b>${esc(nameOf(me))}</b> さんとして入力中` : '<span style="color:var(--muted)">名前が未選択です</span>';
-  $('meChange').textContent = meOk ? '変更' : '選ぶ';
-  $('whoChips').innerHTML = members.map(m => `<button type="button" class="sub" data-me="${esc(m.id)}">${esc(m.name)}</button>`).join('');
-  $('whoNameLabel').textContent = members.length ? 'リストにないときは、名前を入力' : '自分の名前を入力';
-  $('whoChips').querySelectorAll('[data-me]').forEach(b => b.onclick = () => setMe(b.dataset.me));
-  // 初めて開いたときだけ聞く
-  $('whoModal').classList.toggle('hidden', meOk || whoSkipped);
-  maybeGuide();
+
+function render() {
+  members.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.id).localeCompare(b.id));
+  expenses.sort((a, b) => String(b.date).localeCompare(String(a.date)) || (tsNum(b.createdAt) - tsNum(a.createdAt)));
+  renderHead();
+  if (!dataLoaded) return;
+  calc(); computeChanges(); renderHero(); renderWho(); renderMembers(); renderFormOptions(); renderHome(); renderList(); renderBoard();
 }
-function setMe(id, name) {
-  lsSet(meKey(), id);
-  if (!editingId) $('fPayer').value = id;
-  render(); toast(`${name || nameOf(id)} さんとして記録します`);
+// 上の帯：旅の名前、いまの段階、戻すボタン（場所は固定。記録中はグレーで、押しても何も起きない）
+function renderHead() {
+  const st = stage();
+  $('app').style.setProperty('--tone', TONE[st]);
+  $('tripTitle').textContent = tripMeta?.name || '割り勘';
+  $('tripTitle').classList.toggle('long', (tripMeta?.name || '').length > 7);   // 長い名前は小さめの2行で
+  $('steps').setAttribute('aria-label', 'いまは' + STAGE_NAME[st]);
+  $('steps').innerHTML = STAGES.map(s => `<div class="step${s === st ? ' on' : ''}"><i><u></u></i>${STAGE_NAME[s]}</div>`).join('');
+  $('backBtn').setAttribute('aria-disabled', String(st === 'active'));
+}
+// 自分の精算（大きい金額）。円があれば円を大きく、外貨は下に小さく
+function renderHero() {
+  const me = meId(), st = stage(), g = G[0], net = me ? netOf(g, me) : 0, fin = st === 'settled', rec = st === 'active';
+  const mine = T.filter(t => t.from === me && t.cur === g.cur), openAll = T.filter(t => t.from === me && !t.done), open = openAll.filter(t => t.cur === g.cur);
+  const others = G.slice(1).filter(x => netOf(x, me)).map(x => x.f(Math.abs(netOf(x, me))) + (netOf(x, me) > 0 ? ' もらう' : ' 払う')).join('、');
+  let label, amount = Math.abs(net), notes = [];
+  if (fin || !me) {
+    label = '旅行の合計'; amount = g.sum;
+    if (G.length > 1) notes.push('ほかに ' + G.slice(1).map(x => x.f(x.sum)).join('・'));
+  } else {
+    label = !net ? '払う・もらうはありません' : rec ? (net > 0 ? 'いまのところ、もらう' : 'いまのところ、払う') : net > 0 ? 'みんなからもらう' : (open.length > 1 ? `${open.length}人` : nameOf((open[0] || mine[0] || {}).to)) + 'に払う';
+    if (!rec && net < 0 && open.length) amount = open.reduce((s, t) => s + t.amount, 0);
+    if (others) notes.push('ほかに ' + others);
+    const got = T.filter(t => t.done && t.to === me && t.cur === g.cur).reduce((s, t) => s + t.amount, 0);
+    if (!rec && net > 0 && got) notes.push(g.f(got) + 'は受け取り済み');
+    if (!rec && net < 0 && !open.length) notes.push('送りました');
+    if (!rec && openAll.length > 1) notes.push('下の「送った」を1つずつ押してください');
+  }
+  const big = bigPay();
+  $('hero').innerHTML = `<button type="button" id="meBtn">${me ? avatar(me, 'sm') : ''}<span>${me ? esc(nameOf(me)) : '名前を選ぶ'}${I.down}</span></button>
+    <div class="h-l">${esc(label)}</div><div class="h-a">${g.cur === 'JPY' ? `${amount.toLocaleString('ja-JP')}<small>円</small>` : esc(g.f(amount))}</div>${notes.length ? `<div class="s">${esc(notes.join('。'))}</div>` : ''}
+    ${big ? `<div class="h-b"><button type="button" class="btn line" data-paypay="${big.amount}">PayPayで送る</button><button type="button" class="btn" data-mark="${esc(big.key)}">送った</button></div>` : ''}`;
+  $('meBtn').onclick = openWho;
+  bindPay($('hero'));
+}
+// 自分が払うのが円の1件だけなら、ボタンを上の帯に大きく出す（2件以上・外貨は下の一覧の行に出す）
+function bigPay() { const me = meId(), o = stage() === 'paying' && me ? T.filter(t => t.from === me && !t.done) : []; return o.length === 1 && o[0].cur === 'JPY' ? o[0] : null; }
+function bindPay(box) {
+  box.querySelectorAll('[data-paypay]').forEach(b => b.onclick = () => payWithPayPay(Number(b.dataset.paypay)));
+  box.querySelectorAll('[data-mark]').forEach(b => b.onclick = () => markPaid(b.dataset.mark, true, b));
+  box.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => markPaid(b.dataset.undo, false, b));
 }
 
-function renderMembers() {
-  $('memberForm').classList.toggle('hidden', locked()); $('memberNote').classList.toggle('hidden', locked());
-  const used = new Set(expenses.flatMap(e => [e.payer, ...(isAll(e) ? [] : e.participants)]));
-  $('memberChips').innerHTML = members.length
-    ? members.map(m => `<span class="chip">${esc(m.name)}${used.has(m.id) || locked() ? '' : `<button data-del="${esc(m.id)}" aria-label="${esc(m.name)}を削除">✕</button>`}</span>`).join('')
-    : '<p class="empty">まだメンバーがいません。</p>';
-  $('memberChips').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm(`${nameOf(b.dataset.del)} さんをメンバーから削除しますか？`)) return;
-    await run(store.deleteMember(b.dataset.del));
+function renderHome() {
+  const me = meId(), rec = !locked(), fin = stage() === 'settled', big = bigPay(), out = [];
+  if (changes.length) out.push(`<button type="button" class="notice" id="chgBtn"><span>ほかの人が支払いを${changes.length}件変えました</span><span>見る${I.next}</span></button>`);
+  const memBtn = `<button type="button" class="act ic" id="addMem">${I.plus}メンバー</button>`;
+  if (rec) {
+    out.push('<div class="stack"><button type="button" class="btn" id="homeAdd">＋ 支払いを追加</button><button type="button" class="btn line" id="startBtn">精算をはじめる</button></div>');
+    // もらう人（多い順）→ 払う人（多い順）→ なし
+    const g = G[0], rank = m => { const n = netOf(g, m.id); return n > 0 ? 0 : n < 0 ? 1 : 2; };
+    const list = [...members].sort((a, b) => rank(a) - rank(b) || Math.abs(netOf(g, b.id)) - Math.abs(netOf(g, a.id)));
+    out.push(`<div><div class="sec-h"><h2>みんな</h2>${memBtn}</div>${list.map(m => {
+      const n = netOf(g, m.id), sub = G.slice(1).filter(x => netOf(x, m.id)).map(x => x.f(Math.abs(netOf(x, m.id))) + (netOf(x, m.id) > 0 ? ' もらう' : ' 払う')).join('、');
+      return `<div class="row">${avatar(m.id)}<b class="nm">${esc(m.name)}${m.id === me ? '<span class="s sub" style="font-weight:500">（自分）</span>' : ''}</b><span class="r"><b>${g.f(Math.abs(n))}</b> <span class="s sub">${n > 0 ? 'もらう' : n < 0 ? '払う' : 'なし'}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></div>`;
+    }).join('') || '<p class="empty">まだメンバーがいません。</p>'}</div>`);
+  } else {
+    const left = T.filter(t => !t.done).length, unit = new Set(T.map(t => t.from)).size === T.length ? '人' : '件';
+    out.push(`<div><div class="sec-h"><h2>${fin || !left ? '全員おわり！' : `あと${left}${unit}`}</h2>${memBtn}</div>${T.map(t => {
+      const own = me && (t.from === me || t.to === me), send = !t.done && t.from === me && t !== big, recv = !t.done && t.to === me && !!me;
+      const right = t.done ? `<span class="r s"><b class="ok-t">${!t.mark ? '済み' : t.mark.by === t.from ? '送った' : '受け取った'}</b>${own && t.mark ? `<br><button type="button" class="undo" data-undo="${esc(t.key)}">取り消す</button>` : ''}</span>`
+        : send ? `${t.cur === 'JPY' ? `<button type="button" class="act" data-paypay="${t.amount}">PayPay</button>` : ''}<button type="button" class="btn row-b" data-mark="${esc(t.key)}">送った</button>`
+        : recv ? `<button type="button" class="btn row-b" data-mark="${esc(t.key)}">受け取った</button>` : '<b class="wait">まだ</b>';
+      return `<div class="row t"><span class="avw">${avatar(t.from, 'lg')}${t.done ? `<span class="ck">${I.check}</span>` : ''}</span><span class="nm"><b>${esc(nameOf(t.from))} → ${esc(nameOf(t.to))}</b><br><span class="s sub">${t.f(t.amount)}</span></span>${right}</div>`;
+    }).join('') || '<p class="empty">お金のやりとりはありません。</p>'}</div>`);
+  }
+  const n = expenses.filter(e => !isPending(e)).length;
+  out.push(`<div><button type="button" class="txt" id="sumBtn" aria-expanded="${sumOpen}">計算の内訳（合計 ${totalText()}・${n}件）　${sumOpen ? '閉じる' : '見る'}</button>${sumOpen ? members.map(m => `<div class="person"><b>${esc(m.name)}</b>${G.map(g => { const b = g.bal[m.id], d = b.paid - b.owe; return `<div>立て替えた ${g.f(b.paid)} − 使った分 ${g.f(b.owe)} ＝ ${d > 0 ? '+' : ''}${g.f(d)}</div>`; }).join('')}</div>`).join('')
+    + `<p class="note sub">割り切れない端数は、メンバー順で先の人が1円${G.length > 1 || G[0].cur !== 'JPY' ? '（外貨は1セントなど、いちばん小さい単位）' : ''}ずつ多く負担します。${G.length > 1 ? '通貨ごとに、その通貨のまま精算します。' : ''}</p>` : ''}</div>`);
+  $('pHome').innerHTML = out.join('');
+  bindPay($('pHome'));
+  if (changes.length) $('chgBtn').onclick = () => setTab('list');
+  if (rec) { $('homeAdd').onclick = () => openSheet(false); $('startBtn').onclick = startSettle; }
+  $('addMem').onclick = () => openAdd(false);
+  $('sumBtn').onclick = () => { sumOpen = !sumOpen; renderHome(); };
+}
+let sumOpen = false;
+
+// 段階や済みの印を変える。ほかの人と同時に押しても食いちがわないよう、いちばん新しい中身を読んでから書く
+async function changeStage(fn, okMsg) {
+  if (!tripMeta) { tell('いまは状態を保存できません', '少し待ってから、もう一度お試しください。'); return false; }
+  return await run(store.txMeta(fn), okMsg);
+}
+async function startSettle() {
+  const pend = expenses.filter(isPending);
+  if (pend.length) {
+    if (await pop('まだ精算をはじめられません', `金額確認中の支払いが<b>${pend.length}件</b>あります。読み取りが終わると、はじめられます。急ぐときは「修正」で金額を入れてください。`, [['その支払いを見る'], ['閉じる', 'soft']]) === 0) flashExp(pend[0].id);
+    return;
+  }
+  if (!expenses.length) { tell('まだ支払いがありません', '支払いを追加すると、精算をはじめられます。'); return; }
+  if (!await ask('精算をはじめますか？', `${expenses.length}件、合計<b>${totalText()}</b>で金額を決めます。`, 'はじめる', 'まだ')) return;
+  if (expenses.some(isPending)) return startSettle();   // 確認しているあいだに写真だけの支払いが入ったとき
+  calc();
+  const none = !T.length;   // お金のやりとりがなければ、そのまま完了
+  if (await changeStage(cur => (cur.status || 'active') !== 'active' ? null : { status: none ? 'settled' : 'paying', paid: {} })) { closeSheet(); $('scr').scrollTop = 0; }
+}
+async function markPaid(k, on, btn) {
+  const me = meId(); if (!me) { openWho(); return; }
+  if (btn) btn.disabled = true;
+  const keys = T.map(t => t.key), forced = stage() === 'settled' ? T.filter(t => !t.mark).map(t => t.key) : [];
+  const ok = await changeStage(cur => {
+    if (!['paying', 'settled'].includes(cur.status) || !keys.includes(k)) return null;
+    const paid = { ...(cur.paid || {}) };
+    for (const x of forced) if (!paid[x]) paid[x] = { by: '', at: Date.now() };   // 管理画面で完了にした分は、済みのまま残す
+    if (on) { if (!paid[k]) paid[k] = { by: me, at: Date.now() }; } else delete paid[k];
+    return { paid, status: keys.every(x => paid[x]) ? 'settled' : 'paying' };   // 全員済んだら自動で完了。取り消すと精算中にもどる
   });
+  if (btn) btn.disabled = false;
+  if (ok && on && T.every(t => t.done || t.key === k)) toast('全員おわりました！', 3000);
+}
+async function backStage() {
+  if (!locked()) return;
+  const done = T.filter(t => t.mark);
+  if (done.length) {
+    const names = [...new Set(done.map(t => nameOf(t.from)))].map(esc).join('、');
+    if (await pop('まだ戻せません', `${names}の精算が「済み」になっています。払った人か受け取った人が「取り消す」を押すと、戻せます。`, [['相談で声をかける'], ['閉じる', 'soft']]) === 0) { boardFocusId = ''; renderBoard(); setTab('chat'); }
+    return;
+  }
+  if (!await ask('記録中に戻しますか？', '支払いを足したり直したりできるようになります。', '戻す')) return;
+  let blocked = false;
+  const keys = T.map(t => t.key);
+  const ok = await changeStage(cur => { blocked = keys.some(x => cur.paid?.[x]); return blocked || cur.status === 'active' ? null : { status: 'active', paid: {} }; });
+  if (ok && blocked) tell('まだ戻せません', 'ちょうどいま、ほかの人が済みにしました。');
+}
+// 精算中・完了のときに、支払いの追加・修正・削除を押したとき
+async function blockedEdit(id) {
+  const btns = [['閉じる', 'soft']]; if (id) btns.unshift(['この支払いを相談する']);
+  const r = await pop('いまは変えられません', '決まった金額が変わってしまうためです。「ステータスを戻す」で記録中に戻すと、追加・修正・削除ができます。', btns);
+  if (id && r === 0) focusBoard(id);
+}
+
+// ----- あなたは誰？・メンバー -----
+let whoSkipped = fromAdmin, pendingMe = '';   // pendingMe = いま追加中の自分（一覧に届くまでのあいだ、名前をもう一度聞かない）
+function openWho() { whoSkipped = false; openOv('whoModal'); }
+function renderWho() {
+  const me = meId(); if (me) pendingMe = '';
+  $('whoChips').innerHTML = members.map(m => `<button type="button" class="${m.id === me ? 'on' : ''}" data-me="${esc(m.id)}">${avatar(m.id)}<span>${esc(m.name)}</span></button>`).join('');
+  $('whoChips').classList.toggle('hidden', !members.length);
+  $('whoRen').classList.toggle('hidden', !me); $('whoRen').textContent = me ? `${nameOf(me)}の名前を変える` : '';
+  $('whoAdd').textContent = members.length ? 'リストにない（名前を追加）' : '自分の名前を入れる';
+  $('whoSkip').textContent = me ? '閉じる' : 'あとで（見るだけ）';
+  $('whoChips').querySelectorAll('[data-me]').forEach(b => b.onclick = () => setMe(b.dataset.me));
+  if (!me && !whoSkipped && !pendingMe && $('addModal').classList.contains('hidden')) openOv('whoModal');   // 初めて開いたときだけ聞く
+  if (me || whoSkipped) maybeGuide();
+}
+function setMe(id, name) {
+  lsSet(meKey(), id); closeOv('whoModal');
+  if (!editingId) $('fPayer').value = id;
+  render(); toast(`${name || nameOf(id)}さんとして記録します`);
+}
+let addSelf = false;   // 「あなたは誰？」から来たときは、追加した人を自分にする
+async function openAdd(self) {
+  if (locked()) { await noAdd(); return; }
+  addSelf = self; $('aName').value = ''; $('addErr').textContent = '';
+  $('addT').textContent = self ? '自分の名前' : 'メンバーを追加';
+  $('addNote').classList.toggle('hidden', !expenses.some(isAll));
+  openOv('addModal'); setTimeout(() => $('aName').focus(), 50);
+}
+const noAdd = () => tell('いまは追加できません', '人が増えると、決まった金額が変わってしまうためです。「ステータスを戻す」で記録中に戻すと、追加できます。');
+const nameErr = (name, except) => !name ? '名前を入れてください' : members.some(m => m.id !== except && m.name === name) ? '同じ名前の人がいます。別の名前にしてください' : name === '全員' ? '「全員」は使えません。別の名前にしてください' : '';
+// メンバーを追加して、追加した人のIDを返す（できなかったときは null）。「全員」の支払いには必ず入る（含めるかは聞かない。Yuki 2026-12-12）
+async function addMember(name, onId) {
+  const order = members.reduce((mx, m) => Math.max(mx, m.order ?? 0), 0) + 1, allCount = expenses.filter(isAll).length;
+  const { id, done } = store.addMember(name, order); if (onId) onId(id);
+  return await run(done, allCount ? `${name}さんを追加しました（「全員」の支払い${allCount}件にも入ります）` : `${name}さんを追加しました`) ? id : null;
+}
+function renderMembers() {
+  $('memberList').innerHTML = members.map(m => `<div class="row">${avatar(m.id)}<b class="nm">${esc(m.name)}</b><button type="button" class="act del" data-del="${esc(m.id)}">削除</button></div>`).join('') || '<p class="empty">まだメンバーがいません。</p>';
+  $('memberList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => delMember(b.dataset.del));
+}
+async function delMember(id) {
+  if (locked()) { tell('いまは削除できません', '人が減ると、決まった金額が変わってしまうためです。「ステータスを戻す」で記録中に戻すと、削除できます。'); return; }
+  const used = expenses.some(e => e.payer === id || (!isAll(e) && e.participants.includes(id)));
+  if (used || (members.length < 2 && expenses.length)) { pop(`${nameOf(id)}さんは削除できません`, '支払いに入っているためです。その支払いの「払った人」や「誰の分か」を直すと、削除できます。', [['わかった']]); return; }
+  if (await ask(`${nameOf(id)}さんを削除しますか？`, expenses.some(isAll) ? '「全員」の支払いは、残りの人で割り直します。' : '', '削除する', 'やめる', 'red')) await run(store.deleteMember(id), '削除しました');
+}
+function bindPeople() {
+  $('whoRen').onclick = () => { const me = meId(); if (!me) return; $('renT').textContent = `${nameOf(me)}の名前を変える`; $('rName').value = nameOf(me); $('renErr').textContent = ''; openOv('renModal'); setTimeout(() => $('rName').select(), 50); };
+  $('whoAdd').onclick = () => openAdd(true);
+  $('whoSkip').onclick = () => { whoSkipped = true; closeOv('whoModal'); maybeGuide(); };
+  $('renForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const me = meId(), name = $('rName').value.trim(), er = nameErr(name, me); $('renErr').textContent = er; if (er || !me) return;
+    if (name === nameOf(me) || await run(store.renameMember(me, name), '名前を変えました')) { closeOv('renModal'); closeOv('whoModal'); }
+  };
+  $('addForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const name = $('aName').value.trim(), self = addSelf, same = self && members.find(m => m.name === name);
+    if (same) { closeOv('addModal'); setMe(same.id); return; }   // もう登録されている自分の名前を入れたとき
+    const er = nameErr(name); $('addErr').textContent = er; if (er) return;
+    const old = lsGet(meKey()) || '';
+    closeOv('addModal'); if (self) closeOv('whoModal');
+    const id = await addMember(name, mid => { if (self) { pendingMe = mid; lsSet(meKey(), mid); } });
+    if (self) { if (id) setMe(id, name); else { pendingMe = ''; lsSet(meKey(), old); render(); } }
+  };
+  $('memberForm').onsubmit = async ev => {
+    ev.preventDefault();
+    if (locked()) { noAdd(); return; }
+    const name = $('mName').value.trim(), er = nameErr(name); $('memErr').textContent = er; if (er) return;
+    if (await addMember(name)) $('mName').value = '';
+  };
 }
 
 function renderFormOptions() {
@@ -688,16 +972,16 @@ function applyMode() {
   updateSaveLabel();
 }
 function openSheet(detail) {
-  if (locked()) { toast('精算完了のため追加できません'); return; }
-  if (!members.length) { toast('先にメンバーを登録してください'); $('memberSec').scrollIntoView(); return; }
-  $('sheet').classList.remove('hidden'); document.body.classList.add('locked');
+  if (locked()) { blockedEdit(''); return; }
+  if (!members.length) { openAdd(true); return; }
+  openOv('sheet');
   $('details').classList.toggle('hidden', !detail); $('detailBtn').classList.toggle('hidden', !!detail);
   $('laterMode').checked = lsGet(LATER_KEY) !== '0';   // 写真だけで入力するは最初からオン（自分で外したスマホだけオフのまま。11/18 Yuki）
-  updateSummary(); applyMode();
+  updateSummary(); applyMode(); $('expForm').scrollTop = 0;
   if (!detail && !laterOn()) setTimeout(() => $('fAmount').focus(), 50);
 }
 function closeSheet() {
-  $('sheet').classList.add('hidden'); document.body.classList.remove('locked');
+  closeOv('sheet');
   endEdit();
 }
 
@@ -723,35 +1007,42 @@ function updatePerHead() {
   const n = $('fParts').querySelectorAll('input:checked').length, a = toMinor($('fAmount').value, $('fCur').value);
   const allOn = $('fAll').checked;
   $('partsBox').classList.toggle('all-on', allOn);
-  $('allNote').textContent = allOn ? '「全員」は、あとから追加したメンバーも含めて割ります。'
-    : members.length && n === members.length ? '今いるメンバーだけで割ります（あとから追加した人は含めません）。' : '';
-  $('perHead').textContent = n && a > 0 ? `${n}人で割って 1人あたり 約${fmtMoney(Math.ceil(a / n), $('fCur').value)}` : '';
+  $('partsBox').querySelectorAll('label').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+  $('allNote').textContent = allOn ? '「全員」は、あとから追加した人も入れて割ります。'
+    : members.length && n === members.length ? 'いまいる人だけで割ります。あとから追加した人は入りません。' : '選んだ人だけで割ります。';
+  $('perHead').textContent = n && a > 0 ? `${n}人で割って、1人あたり約${fmtMoney(Math.ceil(a / n), $('fCur').value)}` : '';
   updateSummary(); updateSaveLabel();
 }
 
 function renderList() {
-  if (!expenses.length) { $('listBody').innerHTML = '<p class="empty">まだ支払いがありません。</p>'; return; }
-  const all = members.length;
-  $('listBody').innerHTML = expenses.map(e => {
-    const who = isAll(e) ? '全員' : esc(e.participants.map(nameOf).join('・')) + (e.participants.length === members.length ? '<span class="tag">追加メンバーは含めない</span>' : '');
-    const ch = changeOf(e.id);
-    return `<div class="exp${ch ? ' changed' : ''}" id="exp-${esc(e.id)}">
-      <div class="exp-head"><div class="exp-title">${ch ? `<span class="newtag">${ch.kind === 'add' ? '新しい' : '変更あり'}</span>` : ''}${esc(e.title)}</div><div class="exp-amount${isPending(e) ? ' pend' : ''}">${money(e)}</div></div>
-      <div class="exp-meta">${esc(fmtDate(e.date))}　${esc(nameOf(e.payer))} が立て替え ／ ${who}の分</div>
-      <div class="exp-meta">入力：${esc(e.createdBy ? nameOf(e.createdBy) : '不明')}${e.updatedBy && (e.updatedBy !== e.createdBy || tsNum(e.updatedAt) - tsNum(e.createdAt) > 5000) ? `　修正：${esc(nameOf(e.updatedBy))}${esc(fmtTime(e.updatedAt))}` : ''}</div>
-      <div class="exp-actions">${e.hasReceipt ? `<button class="sub small" data-rc="${esc(e.id)}">🧾 レシート</button>` : ''}${locked() ? '' : `<button class="sub small" data-edit="${esc(e.id)}">修正</button>`}<button class="sub small" data-talk="${esc(e.id)}">💬 相談${msgCount(e.id) ? ' ' + msgCount(e.id) : ''}</button>${logCount(e.id) ? `<button class="sub small" data-log="${esc(e.id)}">🕘 履歴</button>` : ''}${locked() ? '' : `<button class="danger small" data-delx="${esc(e.id)}">削除</button>`}</div>
+  const row = e => {
+    const who = isAll(e) ? '全員' : esc(e.participants.map(nameOf).join('・')) + (e.participants.length === members.length ? '（追加した人は入れない）' : ''), ch = changeOf(e.id), id = esc(e.id);
+    const diff = ch?.old && money(ch.old) !== money(e) ? `${money(ch.old)}から${money(e)}に` : ch?.old && ch.old.title !== e.title ? `「${esc(ch.old.title)}」から「${esc(e.title)}」に` : '';
+    return `<div class="exp${ch ? ' changed' : ''}" id="exp-${id}"><div class="exp-m">${avatar(e.payer)}<div>
+      <div class="exp-h"><b>${esc(e.title)}${ch ? `<span class="tag">${ch.kind === 'add' ? '新しい' : '変更'}</span>` : ''}</b><b class="amt${isPending(e) ? ' pend' : ''}">${money(e)}</b></div>
+      <div class="s">${esc(fmtDate(e.date))}　${esc(nameOf(e.payer))}が立て替え ／ ${who}の分</div>
+      <div class="s sub">入力：${esc(e.createdBy ? nameOf(e.createdBy) : '不明')}${e.updatedBy && (e.updatedBy !== e.createdBy || tsNum(e.updatedAt) - tsNum(e.createdAt) > 5000) ? `　修正：${esc(nameOf(e.updatedBy))}${esc(fmtTime(e.updatedAt))}` : ''}</div>
+      ${diff ? `<div class="diff">${diff}</div>` : ''}</div></div>
+      <div class="exp-b"><button type="button" class="act" data-edit="${id}">修正</button><button type="button" class="act" data-talk="${id}">相談${msgCount(e.id) ? ' ' + msgCount(e.id) : ''}</button>${e.hasReceipt ? `<button type="button" class="act" data-rc="${id}">レシート</button>` : ''}${logCount(e.id) ? `<button type="button" class="act" data-log="${id}">履歴</button>` : ''}<button type="button" class="act del" data-delx="${id}">削除</button></div>
     </div>`;
-  }).join('');
-  $('listBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => startEdit(b.dataset.edit));
-  $('listBody').querySelectorAll('[data-delx]').forEach(b => b.onclick = async () => {
-    const e = expenses.find(x => x.id === b.dataset.delx);
-    if (!confirm(`「${e.title}」${money(e)} を削除しますか？`)) return;
-    if (editingId === e.id) endEdit();
-    if (await run(store.deleteExpense(e.id), '削除しました')) { logChange('delete', e.id, snap(e), null); seenForget(e.id); if (quiet) markQuietDel(e.id); }   // レシート写真は元に戻せるよう残す（割り勘ごと消すときに消える）
-  });
-  $('listBody').querySelectorAll('[data-rc]').forEach(b => b.onclick = () => showReceipt(b.dataset.rc));
-  $('listBody').querySelectorAll('[data-log]').forEach(b => b.onclick = () => showLog(b.dataset.log));
-  $('listBody').querySelectorAll('[data-talk]').forEach(b => b.onclick = () => focusBoard(b.dataset.talk));
+  };
+  const dels = changes.filter(c => c.kind === 'del');
+  $('pList').innerHTML = `<div class="sec-h" style="margin-bottom:16px"><h2>合計 ${totalText()}</h2><button type="button" class="act ic" id="histAllBtn">${I.clock}変更履歴</button></div>
+    ${changes.length ? `<div class="sec-h" style="margin:0"><span class="s"><b>前に見たときから${changes.length}件変わりました</b></span><button type="button" class="txt" id="changesOk" style="color:inherit;text-decoration:underline">確認した</button></div>` : ''}
+    ${dels.map(c => `<div class="del-row"><span class="tag">削除</span>${esc(c.old.title)} ${money(c.old)}</div>`).join('')}
+    ${expenses.map(row).join('') || '<p class="empty">まだ支払いがありません。</p>'}`;
+  const on = (attr, fn) => $('pList').querySelectorAll(`[data-${attr}]`).forEach(b => b.onclick = () => fn(b.dataset[attr]));
+  on('edit', id => locked() ? blockedEdit(id) : startEdit(id));
+  on('delx', delExpense); on('rc', showReceipt); on('log', showLog); on('talk', focusBoard);
+  $('histAllBtn').onclick = () => showLog(null);
+  if (changes.length) $('changesOk').onclick = () => { seenSaveNow(); changes = []; render(); };
+}
+async function delExpense(id) {
+  if (locked()) return blockedEdit(id);
+  const e = expenses.find(x => x.id === id); if (!e) return;
+  if (!await ask(`「${e.title}」を削除しますか？`, `${money(e)}${quiet ? '' : '。変更履歴から、あとで元に戻せます。'}`, '削除する', 'やめる', 'red')) return;
+  if (editingId === e.id) endEdit();
+  if (await run(store.deleteExpense(e.id), '削除しました')) { logChange('delete', e.id, snap(e), null); seenForget(e.id); if (quiet) markQuietDel(e.id); }   // レシート写真は元に戻せるよう残す（割り勘ごと消すときに消える）
 }
 const fileName = e => `${e.date}_${e.title}_${fromMinor(e.amount, curOf(e))}${curOf(e) === 'JPY' ? '円' : curOf(e)}.jpg`.replace(/[\\/:*?"<>|]/g, '_');
 async function showReceipt(id) {
@@ -781,7 +1072,7 @@ async function compressPhoto(file, maxSide = 1280) {
 let pendingPhoto = null;
 async function zipReceipts() {
   const list = (await store.allReceipts()).filter(r => expenses.some(e => e.id === r.id));   // 削除した支払いの写真は入れない
-  if (!list.length) { alert('保存されているレシート写真はありません。'); return false; }
+  if (!list.length) { tell('保存されているレシート写真はありません。'); return false; }
   if (!window.JSZip) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
   const zip = new JSZip();
   for (const r of list) {
@@ -799,7 +1090,7 @@ async function zipReceipts() {
 function kakeiRows(me) {
   const order = Object.fromEntries(members.map((m, i) => [m.id, i]));
   const head = ['旅行名', '日付', '内容', '通貨', '金額', '払った人', '何人で割ったか', '自分の負担', '自分が立て替えた額', '状態', '精算'];
-  const trip = (tripMeta?.name) || '', done = tripMeta?.status === 'settled' ? '精算完了' : '精算中';
+  const trip = (tripMeta?.name) || '', done = { active: '記録中', paying: '精算中', settled: '精算完了' }[stage()];
   const sorted = [...expenses].sort((x, y) => (x.date || '').localeCompare(y.date || '') || (x.createdAt || 0) - (y.createdAt || 0));
   const rows = sorted.map(e => {
     const cur = curOf(e), pend = isPending(e), parts = partsOf(e);
@@ -811,8 +1102,8 @@ function kakeiRows(me) {
 }
 function downloadKakeiCsv() {
   const me = lsGet(meKey());
-  if (!members.some(m => m.id === me)) { alert('上の「変更」から、自分の名前を選んでからダウンロードしてください。'); return; }
-  if (!expenses.length) { alert('支払いがまだありません。'); return; }
+  if (!members.some(m => m.id === me)) { closeOv('menuModal'); openWho(); return; }
+  if (!expenses.length) { tell('支払いがまだありません。'); return; }
   const q = v => { const t = String(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const csv = '\ufeff' + kakeiRows(me).map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
   const name = `kakei_${today()}.csv`;   // ファイル名に日本語を入れると「download」になる端末があるので英数字だけ（旅行名は表の1列目）
@@ -829,59 +1120,6 @@ async function payWithPayPay(amount) {
   document.addEventListener('visibilitychange', () => clearTimeout(t), { once: true });
   location.href = 'paypay://';
 }
-function renderResult() {
-  const pend = expenses.filter(isPending);
-  const pendNote = pend.length ? `<div class="pend-note">金額確認中の支払いが ${pend.length}件 あります。読み取りが終わるまで、下の精算には入っていません。</div>` : '';
-  const expenses_ = expenses;
-  if (members.length && expenses.length && !expenses.some(e => !isPending(e))) { $('resultBody').innerHTML = pendNote; return; }
-  return renderResultOf(expenses_.filter(e => !isPending(e)), pendNote);
-}
-function renderResultOf(expenses, pendNote) {
-  if (!members.length || !expenses.length) { $('resultBody').innerHTML = '<p class="empty">支払いを入力すると、ここに精算結果が出ます。</p>'; return; }
-  // 通貨ごとに別々に精算する（為替レートは使わない）。円が先、ほかは使われた順
-  const curs = [...new Set(expenses.map(curOf))].sort((a, b) => (a === 'JPY' ? -1 : 0) - (b === 'JPY' ? -1 : 0));
-  const multi = curs.length > 1;
-  const groups = curs.map(cur => { const ex = expenses.filter(e => curOf(e) === cur); return { cur, ex, f: n => fmtMoney(n, cur), ...settle(members, ex) }; });
-  const me = lsGet(meKey()), meOk = members.some(m => m.id === me);
-  const n = id => esc(nameOf(id)) + ' さん';
-  const ch = g => multi ? `<div class="cur-h">${esc(curName(g.cur))}</div>` : '';
-
-  // あなたの精算（「あなたは誰？」を選んでいるとき）
-  let mine = '';
-  if (meOk) {
-    const lines = groups.flatMap(g => [
-      ...g.transfers.filter(t => t.from === me).map(t => `<div class="transfer"><span>${n(t.to)}に <b>支払い</b></span><b class="minus">${g.f(t.amount)}</b></div>`
-        + (g.cur === 'JPY' ? `<div class="paypay-row"><button type="button" class="paypay small" data-paypay="${t.amount}">PayPayで送る</button></div>` : '')),
-      ...g.transfers.filter(t => t.to === me).map(t => `<div class="transfer"><span>${n(t.from)}から <b>受取り</b></span><b class="plus">${g.f(t.amount)}</b></div>`),
-    ]);
-    mine = `<div class="mine"><div class="mine-h">${esc(nameOf(me))} さんの精算</div>${lines.length ? lines.join('') : '<p class="empty" style="margin:6px 0 0">支払い・受取りはありません。</p>'}</div>`;
-  }
-
-  // 全員の送金
-  const all = groups.map(g => ch(g) + (g.transfers.length
-    ? g.transfers.map(t => `<div class="transfer"><span>${n(t.from)} → ${n(t.to)}</span><b>${g.f(t.amount)}</b></div>`).join('')
-    : '<p class="empty" style="margin-top:8px">精算は不要です。</p>')).join('');
-
-  // 一人ずつの内訳
-  const detail = groups.map(g => ch(g) + members.map(m => {
-    const b = g.bal[m.id], d = b.paid - b.owe;
-    const res = d > 0 ? `<span class="plus">${g.f(d)} 受取り</span>` : d < 0 ? `<span class="minus">${g.f(-d)} 支払い</span>` : '精算なし';
-    return `<div class="person"><div class="person-h"><b>${esc(m.name)}</b>${res}</div>
-      <div class="exp-meta">立て替えた額 ${g.f(b.paid)} − 自分が使った分 ${g.f(b.owe)} ＝ ${d >= 0 ? '+' : ''}${g.f(d)}</div></div>`;
-  }).join('')).join('');
-  const totals = groups.map(g => g.f(g.ex.reduce((s, e) => s + e.amount, 0))).join('・');
-
-  $('resultBody').innerHTML = `${pendNote}${mine}
-    <h3 class="rh">全員の精算（このとおりにお金を渡せば完了）</h3>
-    ${multi ? '<p class="note">通貨ごとに、その通貨のまま精算します。</p>' : ''}
-    ${all}
-    <details class="breakdown"><summary>計算の内訳を見る（合計 ${totals}・${expenses.length}件）</summary>
-    <p class="note">自分が立て替えた額から、自分が使った分を引いた差を精算します。プラスの人は受け取り、マイナスの人は払います。</p>
-    ${detail}
-    <p class="note">割り切れない端数は、メンバー順で先の人が1円（外貨は1セントなどいちばん小さい単位）ずつ多く負担します。</p></details>`;
-  $('resultBody').querySelectorAll('[data-paypay]').forEach(b => b.onclick = () => payWithPayPay(Number(b.dataset.paypay)));
-}
-
 function startEdit(id) {
   if (locked()) return;
   const e = expenses.find(x => x.id === id); if (!e) return;
@@ -889,7 +1127,7 @@ function startEdit(id) {
   setCur(curOf(e), false); $('fTitle').value = e.title; $('fAmount').value = isPending(e) ? '' : fromMinor(e.amount, curOf(e)); $('fDate').value = e.date; $('fPayer').value = e.payer;
   $('fParts').querySelectorAll('input').forEach(i => i.checked = partsOf(e).includes(i.value));
   $('fAll').checked = isAll(e);
-  $('formTitle').textContent = '支払いを修正'; $('saveBtn').textContent = '修正を保存'; $('cancelEdit').classList.remove('hidden'); applyMode();
+  $('formTitle').textContent = '支払いを修正'; $('saveBtn').textContent = '修正を保存'; applyMode();
   updatePerHead();
   openSheet(true);
 }
@@ -898,7 +1136,7 @@ function endEdit() {
   $('expForm').reset(); $('fDate').value = today(); setCur(lsGet(curKey()) || 'JPY', false);
   $('fParts').querySelectorAll('input').forEach(i => i.checked = true);
   $('fAll').checked = true;
-  $('formTitle').textContent = '支払いを追加'; $('saveBtn').textContent = '追加する'; $('cancelEdit').classList.add('hidden');
+  $('formTitle').textContent = '支払いを追加'; $('saveBtn').textContent = '追加する';
   $('ocrBox').classList.add('hidden'); $('ocrBox').innerHTML = '';
   pendingPhoto = null; $('photoBox').classList.add('hidden'); $('fKeepPhoto').checked = true; updateSaveLabel();
   const me = lsGet(meKey());
@@ -908,7 +1146,7 @@ function endEdit() {
 
 async function run(p, okMsg) {
   try { await p; if (okMsg) toast(okMsg); return true; }
-  catch (err) { console.error(err); alert(err?.code === 'permission-denied' && locked() ? '精算完了のため変更できません。' : '保存できませんでした。通信状態を確認して、もう一度お試しください。\n' + (err?.code || err?.message || '')); return false; }
+  catch (err) { console.error(err); if (err?.code === 'permission-denied' && locked()) tell('いまは変えられません', '精算がはじまっているためです。'); else tell('保存できませんでした', '通信状態を確認して、もう一度お試しください。\n' + (err?.code || err?.message || '')); return false; }
 }
 
 // ----- レシートの読み取り（スマホの中で文字認識。最初の1回だけ認識用データ約5MBを読み込む）-----
@@ -1062,9 +1300,9 @@ async function readReceipt(file) {
     const cands = amountCandidates(data.text);
     if (!cands.length) { box.textContent = (aiNote ? aiNote + ' ' : '') + '金額を読み取れませんでした。' + LATER; return; }
     if (cands[0].sc >= 3 && !$('fAmount').value) { $('fAmount').value = cands[0].v; updatePerHead(); }
-    box.innerHTML = `<div>${gradeTag('低')} ${cands[0].sc >= 3 ? '「合計」の金額を入れました。違うときは候補をタップ：' : '金額の候補（タップで入力）：'}</div><div class="cands">${cands.map(c => `<button type="button" data-v="${c.v}">${yen(c.v)}</button>`).join('')}</div>`;
+    box.innerHTML = `<div>${gradeTag('低')} ${cands[0].sc >= 3 ? '「合計」の金額を入れました。違うときは候補をタップ：' : '金額の候補（タップで入力）：'}</div><div class="cands">${cands.map(c => `<button type="button" class="act" data-v="${c.v}">${yen(c.v)}</button>`).join('')}</div>`;
     box.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { $('fAmount').value = b.dataset.v; updatePerHead(); });
-    box.insertAdjacentHTML('beforeend', `<div class="later-tip">候補にないときは <button type="button" class="sub small" id="goLater">あとで読み取りにする</button><div class="note" style="margin:4px 0 0">金額を空欄にして「写真だけ保存」すると、あとでおてつだいAIが写真から読み取ります（${gradeTag('最高')}）。</div></div>`);
+    box.insertAdjacentHTML('beforeend', `<div class="later-tip">候補にないときは <button type="button" class="act" id="goLater">あとで読み取りにする</button><div class="note" style="margin:4px 0 0">金額を空欄にして「写真だけ保存」すると、あとでおてつだいAIが写真から読み取ります（${gradeTag('最高')}）。</div></div>`);
     $('goLater').onclick = () => { $('fAmount').value = ''; updatePerHead(); $('saveBtn').scrollIntoView({ block: 'center' }); };
     if (aiNote) box.insertAdjacentHTML('afterbegin', `<div class="note" style="margin:0 0 6px">${aiNote}</div>`);
   } catch (err) {
@@ -1079,18 +1317,15 @@ function bindForms() {
   // 「全員」がオンのときに個別のメンバーを押したら、「全員」を外してそのメンバーだけ外す
   $('fParts').addEventListener('change', () => { $('fAll').checked = false; updatePerHead(); });
   $('fAll').addEventListener('change', () => { if ($('fAll').checked) $('fParts').querySelectorAll('input').forEach(i => i.checked = true); updatePerHead(); });
-  $('allBtn').onclick = () => { $('fAll').checked = false; $('fParts').querySelectorAll('input').forEach(i => i.checked = true); updatePerHead(); };
-  $('cancelEdit').onclick = closeSheet;
   $('sheetClose').onclick = closeSheet;
-  $('sheet').addEventListener('click', ev => { if (ev.target === $('sheet')) closeSheet(); });
-  $('fab').onclick = () => openSheet(false);
+  $('addBtn').onclick = () => openSheet(false);
   $('detailBtn').onclick = () => { $('details').classList.remove('hidden'); $('detailBtn').classList.add('hidden'); };
   $('fPayer').addEventListener('change', updateSummary);
   $('fDate').addEventListener('change', updateSummary);
   $('fCur').innerHTML = CURRENCIES.map(([c, name]) => `<option value="${c}">${c === 'JPY' ? '円' : c + ' ' + name}</option>`).join('');
   $('fCur').onchange = () => setCur($('fCur').value, !editingId);   // 過去の支払いの修正では初期値を変えない
   setCur(lsGet(curKey()) || 'JPY', false);
-  $('titleChips').innerHTML = QUICK_TITLES.map(t => `<button type="button">${t}</button>`).join('');
+  $('titleChips').innerHTML = QUICK_TITLES.map(t => `<button type="button" class="act">${t}</button>`).join('');
   $('titleChips').querySelectorAll('button').forEach(b => b.onclick = () => { $('fTitle').value = b.textContent; });
   const usePhoto = async f => {
     if (!laterOn()) readReceipt(f);   // 写真だけモードでは、その場の読み取りはしない（AIの枠も使わない）
@@ -1112,7 +1347,7 @@ function bindForms() {
       $('camVideo').srcObject = camStream; $('camView').classList.remove('hidden');
     } catch (err) {
       console.error(err);
-      alert(err?.name === 'NotAllowedError'
+      tell(err?.name === 'NotAllowedError'
         ? 'カメラの使用が許可されていません。Chrome のアドレスバー左のアイコン →「権限」でカメラを許可するか、スマホの設定 →アプリ →Chrome →権限 でカメラを許可してください。今回は「写真から選ぶ」を使ってください。'
         : 'カメラを起動できませんでした。「写真から選ぶ」を使ってください。');
     }
@@ -1125,34 +1360,27 @@ function bindForms() {
     stopCam();
     c.toBlob(b => { if (b) usePhoto(b); }, 'image/jpeg', .92);
   };
-  $('viewerClose').onclick = () => $('viewer').classList.add('hidden');
-  $('viewer').addEventListener('click', ev => { if (ev.target === $('viewer')) $('viewer').classList.add('hidden'); });
-  $('settleBtn').onclick = async () => {
-    const settled = tripMeta?.status === 'settled';
-    const np = expenses.filter(isPending).length;
-    if (!settled && np && !confirm(`金額確認中の支払いが ${np}件 あり、精算に入っていません。このまま精算完了にしますか？`)) return;
-    if (!settled && !confirm('精算完了にしますか？（データは消えません。あとで「精算中に戻す」もできます）')) return;
-    if (!tripMeta) { alert('いまは状態を保存できません。少し待ってからもう一度お試しください。'); return; }
-    await run(store.updateMeta({ status: settled ? 'active' : 'settled' }), settled ? '精算中に戻しました' : '精算完了にしました');
+  $('backBtn').onclick = backStage;
+  $('renameBtn').onclick = () => { $('tName').value = tripMeta?.name || ''; openOv('nameModal'); };
+  $('nameForm').onsubmit = async ev => {
+    ev.preventDefault();
+    if (!tripMeta) { tell('いまは名前を保存できません', '少し待ってから、もう一度お試しください。'); return; }
+    if (await run(store.updateMeta({ name: $('tName').value.trim().slice(0, 40) || '名前なし' }), '名前を変えました')) closeOv('nameModal');
   };
-  $('renameBtn').onclick = async () => {
-    const n = prompt('旅行の名前（40文字まで）', tripMeta?.name || '');
-    if (n == null) return;
-    const name = n.trim().slice(0, 40) || '名前なし';
-    if (!tripMeta) { alert('いまは名前を保存できません。少し待ってからもう一度お試しください。'); return; }
-    await run(store.updateMeta({ name }), '名前を変えました');
-  };
+  $('menuBtn').onclick = () => openOv('menuModal');
+  $('memBtn').onclick = () => { closeOv('menuModal'); $('memErr').textContent = ''; $('mName').value = ''; openOv('memModal'); };
+  $('shareOpen').onclick = () => openOv('shareModal');
   $('csvBtn').onclick = () => downloadKakeiCsv();
-  $('zipBtn').onclick = async () => { $('zipBtn').disabled = true; try { await zipReceipts(); } catch (err) { console.error(err); alert('ダウンロードできませんでした。'); } $('zipBtn').disabled = false; };
+  $('zipBtn').onclick = async () => { $('zipBtn').disabled = true; try { await zipReceipts(); } catch (err) { console.error(err); tell('ダウンロードできませんでした。'); } $('zipBtn').disabled = false; };
 
   const saveExpense = async () => {
     const cur = $('fCur').value, d = CUR[cur].d;
-    if (laterOn() && !pendingPhoto) return alert('「レシートを撮る」か「写真から選ぶ」で、先に写真を付けてください。');
+    if (laterOn() && !pendingPhoto) return tell('先に写真を付けてください', '「レシートを撮る」か「写真から選ぶ」で付けられます。');
     const photoOnly = (!$('fAmount').value.trim() || laterOn()) && pendingPhoto && $('fKeepPhoto').checked;
     const title = $('fTitle').value.trim() || (photoOnly ? 'レシート' : 'その他'), amount = photoOnly ? 0 : toMinor($('fAmount').value, cur), date = $('fDate').value, payer = $('fPayer').value;
     const participants = [...$('fParts').querySelectorAll('input:checked')].map(i => i.value);
-    if (!photoOnly && !(amount >= 1 && amount <= maxMinor(cur))) return alert(d ? `金額は数字で入力してください（小数は${d}桁まで。例：12.50）` : `金額は1〜${(maxMinor(cur)).toLocaleString('ja-JP')}の整数で入力してください`);
-    if (!participants.length) { $('details').classList.remove('hidden'); return alert('「誰の分か」を1人以上選んでください'); }
+    if (!photoOnly && !(amount >= 1 && amount <= maxMinor(cur))) return tell(d ? `金額は数字で入力してください（小数は${d}桁まで。例：12.50）` : `金額は1〜${(maxMinor(cur)).toLocaleString('ja-JP')}の整数で入力してください`);
+    if (!participants.length) { $('details').classList.remove('hidden'); return tell('「誰の分か」を1人以上選んでください'); }
     const me = lsGet(meKey());
     const photo = pendingPhoto && $('fKeepPhoto').checked ? pendingPhoto : null;
     const data = { title, amount, payer, participants: $('fAll').checked ? [ALL] : participants, date };
@@ -1173,9 +1401,9 @@ function bindForms() {
     try { const res = await save(data); if (!editingId) id = res; ok = true; }
     catch (err) {
       // 「写真だけ保存」や外貨は、新しいルールが必要
-      if (err?.code === 'permission-denied' && (photoOnly || data.currency)) { alert(photoOnly ? '「写真だけ保存」はまだ使えません（データベースの設定の更新待ちです）。金額を入れて保存してください。' : '外貨の支払いはまだ保存できません（データベースの設定の更新待ちです）。'); $('saveBtn').disabled = false; return; }
+      if (err?.code === 'permission-denied' && (photoOnly || data.currency)) { tell(photoOnly ? '「写真だけ保存」はまだ使えません（データベースの設定の更新待ちです）。金額を入れて保存してください。' : '外貨の支払いはまだ保存できません（データベースの設定の更新待ちです）。'); $('saveBtn').disabled = false; return; }
       // 写真用のルールがまだ反映されていないときは、写真なしで保存する
-      if (photo && err?.code === 'permission-denied') { delete data.hasReceipt; ok = await run(save(data).then(res => { if (!editingId) id = res; })); if (ok) { logChange(editingId ? 'edit' : 'add', id, beforeSnap, snap(data)); alert('写真は保存できませんでした（データベースのルールが古いままです）。支払いだけ保存しました。'); } $('saveBtn').disabled = false; if (ok) closeSheet(); return; }
+      if (photo && err?.code === 'permission-denied') { delete data.hasReceipt; ok = await run(save(data).then(res => { if (!editingId) id = res; })); if (ok) { logChange(editingId ? 'edit' : 'add', id, beforeSnap, snap(data)); tell('写真は保存できませんでした（データベースのルールが古いままです）。支払いだけ保存しました。'); } $('saveBtn').disabled = false; if (ok) closeSheet(); return; }
       ok = await run(Promise.reject(err));
     }
     if (ok) logChange(editingId ? 'edit' : 'add', id, beforeSnap, snap(data));
@@ -1194,25 +1422,9 @@ function bindForms() {
     try { await saveExpense(); } finally { saving = false; }
   };
 
-  $('memberForm').onsubmit = async ev => {
-    ev.preventDefault();
-    if (await addMemberFlow($('mName').value.trim())) $('mName').value = '';
-  };
-  $('whoForm').onsubmit = async ev => {
-    ev.preventDefault();
-    const name = $('whoName').value.trim();
-    const same = members.find(m => m.name === name);
-    if (same) { setMe(same.id); return; }
-    let pending = null;
-    const id = await addMemberFlow(name, mid => { pending = mid; lsSet(meKey(), mid); $('whoName').value = ''; $('whoModal').classList.add('hidden'); });
-    if (id) setMe(id, name);
-    else if (pending) { lsSet(meKey(), ''); render(); }
-  };
-  $('whoSkip').onclick = () => { whoSkipped = true; renderWho(); };
-  $('meChange').onclick = () => { whoSkipped = false; $('whoModal').classList.remove('hidden'); };
   const copyUrl = async () => {
     try { await navigator.clipboard.writeText(cleanUrl()); toast('URLをコピーしました'); }
-    catch { prompt('このURLをコピーしてください', cleanUrl()); }
+    catch { tell('このURLをコピーしてください', cleanUrl()); }
   };
   $('copyBtn').onclick = copyUrl;
   // スマホの共有メニュー（LINE・メールなど）を開く。開けない環境（パソコンなど）はコピーにする
@@ -1259,19 +1471,6 @@ function computeChanges() {
 // 「履歴を残さない」で消した支払いのIDを、旅行の情報に覚えておく（新しい200件まで。ルールが古いときは覚えない）
 function markQuietDel(id) { const list = [...(tripMeta?.quietDel || []).filter(x => x !== id), id].slice(-200); store.updateMeta({ quietDel: list }).catch(err => console.warn('quietDel', err?.code)); }
 const changeOf = id => changes.find(c => c.id === id && c.kind !== 'del');
-function renderChanges() {
-  const box = $('changesBox');
-  box.classList.toggle('hidden', !changes.length);
-  if (!changes.length) { box.innerHTML = ''; return; }
-  const who = c => c.by ? `（${esc(nameOf(c.by))}）` : '';
-  const li = c => c.kind === 'add' ? `<li>追加：${esc(c.e.title)} ${money(c.e)}${who(c)}</li>`
-    : c.kind === 'edit' ? `<li>修正：${esc(c.e.title)} ${money(c.e)}${money(c.old) !== money(c.e) ? `（前は ${money(c.old)}）` : ''}${who(c)}</li>`
-    : `<li>削除：${esc(c.old.title)} ${money(c.old)}</li>`;
-  box.innerHTML = `<div class="ch-h">前に確認したあと、ほかの人の変更が${changes.length}件あります</div><ul>${changes.map(li).join('')}</ul>
-    <button type="button" class="small" id="changesOk" style="margin-top:8px">確認した</button>`;
-  $('changesOk').onclick = () => { seenSaveNow(); changes = []; render(); };
-}
-
 // ----- 変更履歴 -----
 // 追加・修正・削除のたびに、誰がいつ何を変えたかを1件ずつ残す（この機能を入れる前の変更は残っていない）
 let history = [], historyOk = true;
@@ -1299,39 +1498,38 @@ function diffLines(h) {
 function showLog(expenseId) {
   const list = history.filter(h => !expenseId || h.expenseId === expenseId).sort((x, y) => tsNum(y.at) - tsNum(x.at));
   const e = expenseId && expenses.find(x => x.id === expenseId);
-  $('logTitle').textContent = e ? `「${e.title}」の変更履歴` : '変更履歴（すべて）';
-  const label = { add: '追加', edit: '修正', delete: '削除' };
+  $('logTitle').textContent = e ? `${e.title}の履歴` : '変更履歴';
+  const label = { add: 'を追加', edit: 'を直した', delete: 'を消した' };
   const lastDel = {};   // 支払いごとに、いちばん新しい削除だけ「元に戻す」を出す
   for (const h of list) if (h.action === 'delete' && !lastDel[h.expenseId]) lastDel[h.expenseId] = h.id;
-  $('logBody').innerHTML = !historyOk ? '<p class="empty">変更履歴は、データベースのルールを新しくすると使えます。</p>'
-    : !list.length ? '<p class="empty">まだ記録はありません（この機能を入れる前の変更は残っていません）。</p>'
+  $('logBody').innerHTML = !historyOk ? '<p class="empty">変更履歴を読み込めませんでした。</p>'
+    : !list.length ? '<p class="empty">まだ記録はありません。</p>'
     : list.map(h => {
-      const t = (h.after && h.after.title) || (h.before && h.before.title) || '';
-      return `<div class="log"><div class="log-h"><span><span class="kind ${esc(h.action)}">${h.after && h.after.restored ? '復元' : label[h.action] || ''}</span><b>${esc(h.by ? nameOf(h.by) : '不明')}</b></span><span>${esc(fmtTime(h.at).trim())}</span></div>
-        ${expenseId ? '' : `<div style="font-weight:700;margin-top:2px">${esc(t)} ${money((h.after && h.after.amount) ? h.after : (h.before || {}))}</div>`}
-        <ul>${diffLines(h).map(l => `<li>${l}</li>`).join('')}</ul>
-        ${h.action === 'delete' && !locked() && lastDel[h.expenseId] === h.id && !expenses.some(x => x.id === h.expenseId) ? `<button type="button" class="sub small" data-restore="${esc(h.id)}" style="margin-top:6px">↩ 元に戻す</button>` : ''}</div>`;
+      const x = h.action === 'delete' ? h.before || {} : h.after || {};
+      return `<div class="log"><div><div class="s sub">${esc(fmtTime(h.at).trim())}　${esc(h.by ? nameOf(h.by) : '不明')}</div><b>${esc(x.title || '')}${x.restored ? 'を元に戻した' : label[h.action] || ''}</b>${h.action === 'edit' ? '' : `<div class="s">${money(x)}</div>`}
+        ${diffLines(h).map(l => `<div class="s">${l}</div>`).join('')}</div>
+        ${h.action === 'delete' && lastDel[h.expenseId] === h.id && !expenses.some(x => x.id === h.expenseId) ? `<button type="button" class="act" data-restore="${esc(h.id)}">元に戻す</button>` : ''}</div>`;
     }).join('');
   $('logBody').querySelectorAll('[data-restore]').forEach(b => b.onclick = () => restoreFrom(history.find(h => h.id === b.dataset.restore), b));
-  $('logModal').classList.remove('hidden');
+  openOv('logModal');
 }
 
 async function restoreFrom(h, btn) {
-  if (locked()) { alert('精算完了のため元に戻せません。「精算中に戻す」を押してから操作してください。'); return; }
+  if (locked()) { blockedEdit(''); return; }
   if (!h || expenses.some(x => x.id === h.expenseId)) return;
   const b = h.before || {};
   const ids = new Set(members.map(m => m.id));
   const missing = [b.payer, ...(b.participants || []).filter(p => p !== ALL)].filter(p => p && !ids.has(p));
-  if (missing.length) { alert('この支払いに関係するメンバーが削除されているため、元に戻せません。'); return; }
-  if (!confirm(`「${b.title}」${money(b)} を元に戻しますか？`)) return;
-  const me = lsGet(meKey()), meId = members.some(m => m.id === me) ? me : '';
-  const data = { title: b.title, amount: b.amount, payer: b.payer, participants: b.participants, date: b.date, createdBy: b.createdBy || meId, updatedBy: meId, ...(curOf(b) !== 'JPY' ? { currency: curOf(b) } : {}) };
+  if (missing.length) { tell('元に戻せません', 'この支払いに関係するメンバーが削除されているためです。'); return; }
+  if (!await ask(`「${b.title}」を元に戻しますか？`, money(b), '元に戻す')) return;
+  const me = meId();
+  const data = { title: b.title, amount: b.amount, payer: b.payer, participants: b.participants, date: b.date, createdBy: b.createdBy || me, updatedBy: me, ...(curOf(b) !== 'JPY' ? { currency: curOf(b) } : {}), ...(isPending(b) ? { pending: true } : {}) };
   btn.disabled = true;
   try { if (await store.getReceipt(h.expenseId)) data.hasReceipt = true; } catch {}
   if (await run(store.restoreExpense(h.expenseId, data), '元に戻しました')) {
     logChange('add', h.expenseId, null, { ...snap(data), restored: true });
-    $('logModal').classList.add('hidden');
-    setTimeout(() => { const el = $('exp-' + h.expenseId); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); } }, 300);
+    closeOv('logModal'); setTab('list');
+    setTimeout(() => flashExp(h.expenseId), 300);
   } else btn.disabled = false;
 }
 
@@ -1367,27 +1565,25 @@ function renderMentionChips() {
 }
 function renderBoardOptions() {
   const sel = $('bExp'), cur = sel.value;
-  sel.innerHTML = '<option value="">支払いを選ばない（全体の話）</option>' + expenses.map(e => `<option value="${esc(e.id)}">${esc(e.title)} ${money(e)}（${esc(fmtDate(e.date))}）</option>`).join('');
+  sel.innerHTML = '<option value="">どの支払いの話？</option>' + expenses.map(e => `<option value="${esc(e.id)}">${esc(e.title)} ${money(e)}（${esc(fmtDate(e.date))}）</option>`).join('');
   if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
 }
-// 一覧の「相談」から来たときは、その支払いの話だけを目立たせる（ほかは薄く）
+// 支払いの「相談」から来たときは、その支払いの話だけを緑の枠で目立たせる（ほかは薄く）
 let boardFocusId = '';
 function focusBoard(id) {
   boardFocusId = id;
   renderBoardOptions(); $('bExp').value = id;
-  renderBoard();
-  $('boardSec').scrollIntoView();
+  setTab('chat'); renderBoard();
   const hits = $('boardBody').querySelectorAll('.msg.focus');
-  if (hits.length) { const bb = $('boardBody'), last = hits[hits.length - 1]; bb.scrollTop = last.offsetTop - bb.offsetTop - bb.clientHeight / 2 + last.offsetHeight / 2; }
-  else setTimeout(() => $('bText').focus(), 400);
+  if (hits.length) hits[hits.length - 1].scrollIntoView({ block: 'center' });
+  else setTimeout(() => $('bText').focus(), 300);
 }
 function renderBoardFocus() {
   const box = $('boardFocus'), e = boardFocusId && expenses.find(x => x.id === boardFocusId);
   if (!e) { boardFocusId = ''; box.classList.add('hidden'); return; }
-  const n = (messages || []).filter(m => m.expenseId === e.id).length;
-  box.innerHTML = `<span>📌 <b>${esc(e.title)} ${money(e)}</b> の相談${n ? ` ${n}件を緑の枠で表示中（ほかは薄く表示）` : 'はまだありません。下から書き込めます'}</span><button type="button" class="linkbtn" id="focusOff">全部表示</button>`;
+  box.innerHTML = `<span><b>${esc(e.title)}</b> の相談${msgCount(e.id) ? '' : 'はまだありません'}</span><button type="button" class="txt" id="focusOff">全部見る</button>`;
   box.classList.remove('hidden');
-  $('focusOff').onclick = () => { boardFocusId = ''; renderBoard(); };
+  $('focusOff').onclick = () => { boardFocusId = ''; $('bExp').value = ''; renderBoard(); };
 }
 // おてつだいAIの「日付を直しますか」の質問（by=auto）。dateAsk にレシートの日付が入る。
 // 前の版の質問（dateAsk なし）は本文の「レシートの日付は YYYY/M/D でした」から読む
@@ -1406,53 +1602,48 @@ function dateBtns(m, list) {
   if (a) return `<div class="date-done">${esc(nameOf(a.by))} さんが「${a.dateAns === 'fix' ? '日付を直す' : 'このままでいい'}」を選びました</div>`;
   if (e.date === rdate) return '';
   const at = `data-eid="${esc(e.id)}" data-rdate="${esc(rdate)}"`;
-  return `<div class="date-btns"><button type="button" class="small" data-dans="fix" ${at}>日付を直す（${esc(fmtDate(rdate))}）</button><button type="button" class="small sub" data-dans="keep" ${at}>このままでいい</button></div>`;
+  return `<div class="date-btns"><button type="button" class="act" data-dans="fix" ${at}>日付を直す（${esc(fmtDate(rdate))}）</button><button type="button" class="act keep" data-dans="keep" ${at}>このままでいい</button></div>`;
 }
 // その質問のあとに押されたボタン（dateAns が fix / keep の書き込み）。誰が押してもよい
 const dateAnsOf = (m, list) => list.find(x => x.expenseId === m.expenseId && (x.dateAns === 'fix' || x.dateAns === 'keep') && tsNum(x.createdAt) >= tsNum(m.createdAt));
 async function answerDate(eid, rdate, ans) {
   const me = lsGet(meKey());
-  if (!members.some(m => m.id === me)) { alert('先に、上の「変更」から自分の名前を選んでください。'); return; }
+  if (!members.some(m => m.id === me)) { openWho(); return; }
   const e = expenses.find(x => x.id === eid);
   const rd = fmtDate(rdate), cur = e ? fmtDate(e.date) : '';
   const text = ans === 'fix' ? `日付をレシートの日付（${rd}）に直してください` : `日付はこのまま${cur ? `（${cur}）` : ''}でいいです`;
   if (await run(store.addMessage({ text, by: me, expenseId: eid, dateAns: ans }), ans === 'fix' ? 'おてつだいAIが日付を直します' : 'このままにします')) renderBoard();
 }
 function renderBoard() {
-  if (boardErr) { $('boardBody').innerHTML = '<p class="empty">相談ボードは、データベースのルールを新しくすると使えます。</p>'; $('boardForm').classList.add('hidden'); return; }
+  if (boardErr) { $('boardBody').innerHTML = '<p class="empty">相談を読み込めませんでした。</p>'; $('boardForm').classList.add('hidden'); return; }
   if (!messages) return;
   renderBoardOptions();
   const me = lsGet(meKey()), seenAt = +(lsGet(boardSeenKey()) || 0);
   if (firstSeenAt == null) firstSeenAt = seenAt;   // 色付けは開き直すまで残す
   const list = [...messages].sort((a, b) => tsNum(a.createdAt) - tsNum(b.createdAt));
-  const unreadList = list.filter(m => m.by !== me && tsNum(m.createdAt) > seenAt), unread = unreadList.length;
-  const toMeN = unreadList.filter(mentionsMe).length;
-  const tm = toMeN ? ' to-me' : '';
-  $('navBoard').innerHTML = '相談' + (unread ? `<span class="dot${tm}">${toMeN ? '@' : ''}${unread}</span>` + (`<span class="pop${tm}">${toMeN ? `@ あなた宛て ${toMeN}件` : `未読 ${unread}件`}</span>`) : '');
+  const unreadList = list.filter(m => m.by !== me && tsNum(m.createdAt) > seenAt), unread = unreadList.length, toMe = unreadList.some(mentionsMe);
+  $('navBoard').innerHTML = I.chat + (unread ? `<b class="dot${toMe ? ' to-me' : ''}" aria-label="未読${unread}件${toMe ? '（自分あてあり）' : ''}">${toMe ? '@' : ''}${unread}</b>` : '');
   renderMentionChips(); renderBoardFocus();
-  const bb = $('boardBody'), atBottom = boardFirst || bb.scrollHeight - bb.scrollTop - bb.clientHeight < 40;
-  $('boardBody').innerHTML = !list.length ? '<p class="empty">まだメッセージはありません。</p>' : list.map(m => {
+  const bb = $('boardBody'), atBottom = boardFirst || bb.scrollHeight - bb.scrollTop - bb.clientHeight < 40, keep = bb.scrollTop;
+  bb.innerHTML = !list.length ? '<p class="empty">「この支払い、誰の分？」など、精算の話をここに書けます。</p>' : list.map(m => {
     const e = m.expenseId && expenses.find(x => x.id === m.expenseId);
-    const about = !m.expenseId ? '' : e ? `<button type="button" class="about" data-jump="${esc(e.id)}">📌 ${esc(e.title)} ${money(e)} ›</button>` : '<div class="about">📌 削除された支払い</div>';
+    const about = !m.expenseId ? '' : e ? `<button type="button" class="about" data-jump="${esc(e.id)}">${esc(e.title)} ${money(e)} ›</button>` : '<span class="about">削除された支払い</span>';
     const mine = me && m.by === me, isNew = !mine && tsNum(m.createdAt) > firstSeenAt, pending = !mine && tsNum(m.createdAt) > seenAt;
     const fc = boardFocusId ? (m.expenseId === boardFocusId ? ' focus' : ' dim') : '';
-    return `<div class="msg${fc}${mine ? ' own' : ''}${isNew ? ' unread' : ''}${pending ? ' pending' : ''}${!mine && mentionsMe(m) ? ' tome' : ''}">
-      <div class="msg-h">${mine ? '' : `<b>${esc(nameOf(m.by))}</b>`}${isNew ? '<span class="newmark">NEW</span>' : ''}<span>${esc(fmtTime(m.createdAt).trim())}</span>${mine ? `<button type="button" class="linkbtn" data-delm="${esc(m.id)}" style="font-size:12px">削除</button>` : ''}</div>
-      <div class="bubble">${about}<div class="msg-t">${withMentions(m.text)}</div>${dateBtns(m, list)}</div></div>`;
+    return `<div class="msg${fc}${mine ? ' own' : ''}${isNew ? ' unread' : ''}${pending ? ' pending' : ''}${!mine && mentionsMe(m) ? ' tome' : ''}">${mine ? '' : avatar(m.by)}<div>
+      ${mine ? '' : `<span class="s">${esc(nameOf(m.by))}${isNew ? '<span class="newmark">NEW</span>' : ''}</span>`}
+      <div class="msg-l"><div class="bubble">${about}${withMentions(m.text)}${dateBtns(m, list)}</div><span class="msg-s">${mine ? `<button type="button" data-delm="${esc(m.id)}">削除</button>` : ''}<span>${esc(fmtTime(m.createdAt).trim())}</span></span></div></div></div>`;
   }).join('');
-  $('boardBody').querySelectorAll('[data-jump]').forEach(b => b.onclick = () => {
-    const el = $('exp-' + b.dataset.jump); if (!el) return;
-    el.scrollIntoView({ block: 'center' });
-    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
-  });
-  $('boardBody').querySelectorAll('[data-dans]').forEach(b => b.onclick = async () => {
-    b.closest('.date-btns').querySelectorAll('button').forEach(x => x.disabled = true);
+  bb.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => flashExp(b.dataset.jump));
+  bb.querySelectorAll('[data-dans]').forEach(b => b.onclick = async () => {
+    const box = b.closest('.date-btns');
+    box.querySelectorAll('button').forEach(x => x.disabled = true);
     await answerDate(b.dataset.eid, b.dataset.rdate, b.dataset.dans);
-    b.closest('.date-btns')?.querySelectorAll('button').forEach(x => x.disabled = false);
+    box.querySelectorAll('button').forEach(x => x.disabled = false);
   });
-  $('boardBody').querySelectorAll('[data-delm]').forEach(b => b.onclick = async () => { if (confirm('このメッセージを削除しますか？')) await run(store.deleteMessage(b.dataset.delm), '削除しました'); });
-  if (atBottom) bb.scrollTop = bb.scrollHeight;   // 新しいメッセージ（いちばん下）を見せる
-  boardFirst = false;
+  bb.querySelectorAll('[data-delm]').forEach(b => b.onclick = async () => { if (await ask('この書き込みを削除しますか？', '', '削除する', 'やめる', 'red')) await run(store.deleteMessage(b.dataset.delm), '削除しました'); });
+  bb.scrollTop = atBottom ? bb.scrollHeight : keep;   // 新しいメッセージ（いちばん下）を見せる
+  if (curTab() === 'chat') boardFirst = false;
   watchUnread();
 }
 // 未読のいちばん新しいメッセージが画面に1.5秒以上映ったら「読んだ」にする（それまで吹き出しは出したまま）
@@ -1475,47 +1666,33 @@ function markBoardSeen() {
   if (latest > +(lsGet(boardSeenKey()) || 0)) { lsSet(boardSeenKey(), String(latest)); renderBoard(); }
 }
 function startHistory() {
-  store.subscribeHistory(hs => { history = hs; historyOk = true; renderList(); }, err => { console.warn('history', err?.code); historyOk = false; });
-  $('histAllBtn').onclick = () => showLog(null);
-  $('logClose').onclick = () => $('logModal').classList.add('hidden');
-  $('logModal').addEventListener('click', ev => { if (ev.target === $('logModal')) $('logModal').classList.add('hidden'); });
+  store.subscribeHistory(hs => { history = hs; historyOk = true; if (dataLoaded) renderList(); }, err => { console.warn('history', err?.code); historyOk = false; });
 }
 function startBoard() {
   $('bExp').addEventListener('change', () => { if (boardFocusId) { boardFocusId = $('bExp').value; renderBoard(); } });   // 話題を選び直したら強調もそれに合わせる
-  // 相談を書いているあいだは、＋ボタンが「送る」に重ならないよう隠す（ページが短くても＋ボタンが消えたままにならないように、入力中だけ）
-  $('boardForm').addEventListener('focusin', () => $('fab').classList.add('away'));
-  $('boardForm').addEventListener('focusout', () => setTimeout(() => { if (!$('boardForm').contains(document.activeElement)) $('fab').classList.remove('away'); }, 200));
-  store.subscribeMessages(ms => { messages = ms; boardErr = false; renderBoard(); },
+  const fit = () => { const t = $('bText'); t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight) + 'px'; };
+  $('bText').addEventListener('input', fit);
+  store.subscribeMessages(ms => { messages = ms; boardErr = false; if (dataLoaded) { renderBoard(); renderList(); } },
     err => { console.warn('messages', err?.code); boardErr = true; renderBoard(); });
   $('boardForm').onsubmit = async ev => {
     ev.preventDefault();
-    const me = lsGet(meKey()), text = $('bText').value.trim();
+    const me = meId(), text = $('bText').value.trim();
     if (!text) return;
-    if (!members.some(m => m.id === me)) { alert('先に、上の「変更」から自分の名前を選んでください。'); return; }
+    if (!me) { openWho(); return; }
     $('bSend').disabled = true;
-    if (await run(store.addMessage({ text, by: me, expenseId: $('bExp').value }))) { $('bText').value = ''; $('bExp').value = ''; if (boardFocusId) { boardFocusId = ''; renderBoard(); } }   // 送ったら強調を解除して全部見せる
+    if (await run(store.addMessage({ text, by: me, expenseId: $('bExp').value }))) { $('bText').value = ''; fit(); $('bExp').value = ''; boardFocusId = ''; boardFirst = true; renderBoard(); }   // 送ったら強調を解除して、いちばん下を見せる
     $('bSend').disabled = false;
   };
 }
 
-// ----- 旅行名・状態 -----
-let tripMeta = null;
-// 精算完了のあいだは、支払い・メンバーを変えられないようにする（相談は書ける）
-const locked = () => tripMeta?.status === 'settled';
+// ----- 旅行名・段階 -----
 function renderMeta() {
   const m = tripMeta;
-  $('tripName').classList.toggle('hidden', !m);
-  if (!m) return;
-  const settled = m.status === 'settled';
-  $('tripTitle').textContent = m.name || '名前なし';
-  $('tripBadge').textContent = settled ? '精算完了' : '精算中';
-  $('tripBadge').className = 'badge ' + (settled ? 'settled' : 'active');
-  $('settleBtn').textContent = settled ? '精算中に戻す' : '精算完了にする';
-  $('endNote').textContent = settled ? '精算完了になっています。支払いを直すときは「精算中に戻す」を押してください。' : 'お金のやりとりが終わったら「精算完了にする」を押してください。レシート写真が必要な人は、先にまとめてダウンロードしておいてください。';
-  $('settleBtn').className = (settled ? 'sub ' : '') + 'wide';
-  document.title = (m.name ? m.name + '｜' : '') + '割り勘・精算';
-  if (!fromAdmin) histTouch(key, { name: m.name || '名前なし', status: m.status || 'active' });
-  if (settled) closeSheet();
+  if (m) {
+    document.title = (m.name ? m.name + '｜' : '') + '割り勘・精算';
+    if (!fromAdmin) histTouch(key, { name: m.name || '名前なし', status: stage() });
+    if (locked() && !$('sheet').classList.contains('hidden')) { closeSheet(); toast('精算がはじまったので、支払いは変えられなくなりました', 3500); }
+  }
   render();
 }
 
@@ -1529,70 +1706,71 @@ function histTouch(k, d) {
   a.unshift({ ...cur, ...d, at: Date.now() }); histSave(a);
 }
 function histRemove(k) { histSave(histLoad().filter(x => x.k !== k)); }
+const DOT = { active: '#5b9bea', paying: '#e0a100', settled: '#1f9d68' };
 function renderHistory() {
   const a = histLoad();
   $('histSec').classList.toggle('hidden', !a.length);
   $('histBody').innerHTML = a.map(x => {
-    const settled = x.status === 'settled', d = new Date(x.at || 0);
-    return `<div class="hist"><div><a href="./#k=${esc(x.k)}">${esc(x.name || '名前なし')}</a> <span class="badge ${settled ? 'settled' : 'active'}">${settled ? '精算完了' : '精算中'}</span>
-      <div class="meta">最後に開いた日 ${d.getMonth() + 1}/${d.getDate()}</div></div>
-      ${x.mine && !settled ? `<button type="button" class="small off" data-mine="1" aria-disabled="true">一覧から外す</button>` : `<button type="button" class="danger small" data-unhist="${esc(x.k)}">一覧から外す</button>`}</div>`;
+    const st = STAGE_NAME[x.status] ? x.status : 'active', d = new Date(x.at || 0);
+    return `<div class="hist"><a href="./#k=${esc(x.k)}"><b>${esc(x.name || '名前なし')}</b><i style="background:${DOT[st]}"></i>${STAGE_NAME[st]}　最後に開いた日 ${d.getMonth() + 1}/${d.getDate()}</a>
+      <button type="button" class="act del" ${x.mine && st !== 'settled' ? 'data-mine="1"' : `data-unhist="${esc(x.k)}"`}>一覧から外す</button></div>`;
   }).join('');
   $('histBody').querySelectorAll('[data-unhist]').forEach(b => b.onclick = () => { histRemove(b.dataset.unhist); renderHistory(); });
-  // 自分のスマホで作成した割り勘は、精算完了になるまで外せない（データを消せるのは管理画面だけ）
-  $('histBody').querySelectorAll('[data-mine]').forEach(b => b.onclick = () => toast('自分のスマホで作成した割り勘は、精算完了後に外せます', 3000));
+  // 自分のスマホで作った割り勘は、完了するまで外せない（データを消せるのは管理画面だけ）
+  $('histBody').querySelectorAll('[data-mine]').forEach(b => b.onclick = () => pop('まだ外せません', '自分のスマホで作った割り勘は、完了したあとに外せます。', [['わかった']]));
 }
 
-// メンバーを追加して、追加したメンバーのIDを返す（やめたときは null）。onId は保存完了を待たずに呼ぶ
-async function addMemberFlow(name, onId) {
-    if (!name) return null;
-    if (members.some(m => m.name === name)) { alert('同じ名前のメンバーがいます'); return null; }
-    const order = members.reduce((mx, m) => Math.max(mx, m.order ?? 0), 0) + 1;
-    // 「全員の分」の支払いは、あとから追加した人も必ず含める（含めるかは聞かない。Yuki 2026-12-12）
-    const allCount = expenses.filter(isAll).length;
-    try { const { id, done } = store.addMember(name, order); if (onId) onId(id); await done; toast(allCount ? `${name} さんを追加しました（これまでの「全員の分」${allCount}件にも入ります）` : `${name} さんを追加しました`, allCount ? 3500 : undefined); return id; }
-    catch (err) { console.error(err); alert('保存できませんでした。通信状態を確認して、もう一度お試しください。'); return null; }
-}
-
-// ----- 使い方（❓）-----
-// 割り勘ページは最初に3つだけ見せ、残りは「くわしく」に畳む。トップページは「送られてきた割り勘の開き方」を先に出す
+// ----- 使い方（？）-----
 const GUIDE_SEEN = 'warikan-guide-seen';
-const gStep = (n, t, body, img) => `<div class="guide-step"><span class="guide-num">${n}</span><div><b>${t}</b><p>${body}</p>${img ? `<img src="img/guide/${img}" alt="" loading="lazy">` : ''}</div></div>`;
-const gMore = items => `<details><summary>くわしく</summary>${items.map(([h, p]) => `<h4>${h}</h4><p>${p}</p>`).join('')}</details>`;
-function guideHtml() {
-  if (!key) return gStep(1, '送られてきた割り勘を開く', '友だちから送られてきたURLを一度開くと、このページの「このスマホで開いた割り勘」に表示されます。次からは、ここから開けます。<br>この一覧は、スマホ（ブラウザ）ごとに記録されています。別のスマホやパソコンで開くときや、ブラウザのデータを消したときは、もう一度送られてきたURLから開いてください。', 'top.png')
-    + gStep(2, '新しく割り勘を作る', '「旅行の名前」を入れて「作る」を押すと、その旅行専用のページができます。できたページのURLを、旅行のメンバーに送ってください。')
-    + gMore([['一覧から外す', '「一覧から外す」を押しても、このスマホの一覧から消えるだけで、割り勘のデータは消えません。自分のスマホで作成した割り勘は、精算完了後に外せます。']]);
-  return gStep(1, '払ったら記録する', '誰かが立て替えて払ったら、右下の「＋ 支払追加」から記録してください。「📷 レシートを撮る」でレシートを撮るだけで、金額・日付・内容はあとでおてつだいAIが読み取って入れます。', 'add.png')
-    + gStep(2, '最後に精算する', '旅行が終わったら、ページの一番上にある「精算結果」を見てください。「全員の精算」のとおりにお金を渡せば、精算は完了です。', 'result.png')
-    + gStep(3, '次に開くとき', 'このページは、割り勘のトップページにある「このスマホで開いた割り勘」から開けます。トップページへは、左上の「‹ 割り勘の一覧」から行けます。別のスマホやパソコンで開くときや、ブラウザのデータを消したときは、もう一度送られてきたURLから開いてください。', 'top.png')
-    + gMore([
-      ['誰の分かを選ぶ', '支払いは、最初は「全員」の分として記録されます。一部の人だけの支払いのときは、「全員」のチェックを外して、その支払いに入る人だけを選んでください。'],
-      ['写真だけで記録する', '最初は「写真だけで入力する」にチェックが入っていて、レシートを撮るだけで記録できます。金額・日付・内容は、あとでおてつだいAIが写真から読み取って入れます。その場で金額を入れたいときは、チェックを外してください。'],
-      ['精算の相談', '「この支払いは誰の分？」など、精算について確かめたいことは「相談」に書いてください。おてつだいAIからの日付の確認も、ここに届きます。ふだんの連絡はLINEなどでお願いします。'],
-      ['精算が終わったら', 'お金のやりとりが終わったら、「精算完了にする」を押してください。精算完了にすると、支払いやメンバーは変更できなくなります。レシートの写真が必要な人は、その前に「レシート写真をまとめてダウンロード」で保存しておいてください。'],
-      ['自分の名前を変える', '最初に選んだ自分の名前は、画面上の「変更」からいつでも選び直せます。'],
-      ['URLの取り扱い', 'このページのURLを知っている人は、誰でも見たり書き込んだりできます。旅行のメンバー以外には送らないでください。'],
-    ]);
+const MORE = [
+  ['写真だけで記録する', 'レシートを撮るだけで記録できます。金額・日付・内容は、あとでおてつだいAIが入れます。その場で金額を入れたいときは、「写真だけで入力する」のチェックを外してください。'],
+  ['誰の分かを選ぶ', '最初は「全員」の分になります。一部の人だけのときは、入らない人を押して外してください。'],
+  ['精算をはじめる', '支払いを全部入れたら押してください。金額が決まり、だれがだれにいくら払うかが出ます。金額確認中の支払いがあるあいだは、はじめられません。'],
+  ['「送った」「受け取った」を押しまちがえた', '払う人か受け取る人が「取り消す」を押すと戻ります。'],
+  ['あとから支払いを直したい', '「ステータスを戻す」で記録中に戻すと、直せます。もう済みの人がいるときは、先に「取り消す」を押してもらってください。'],
+  ['相談する', '「この支払いは誰の分？」など、確かめたいことを書けます。支払いの「相談」を押すと、その支払いの話だけが目立ちます。'],
+  ['名前を変える', '自分の名前は、画面の上の名前を押すと変えられます。変えられるのは自分の名前だけです。'],
+  ['次に開くとき', '左上の「‹」で行ける割り勘の一覧から開けます。別のスマホでは、もう一度送られてきたURLから開いてください。'],
+  ['URLの取り扱い', 'URLを知っている人は、だれでも見たり書き込んだりできます。旅行のメンバー以外には送らないでください。'],
+];
+function showGuide(more) {
+  $('guideT').textContent = more ? '使い方をくわしく' : '使い方';
+  $('guideBody').innerHTML = !key
+    ? '<div><b>送られてきた割り勘を開く</b><div class="s">友だちからのURLを一度開くと、この一覧に出ます。別のスマホでは、もう一度URLから開いてください。</div></div><div style="margin-top:16px"><b>新しく作る</b><div class="s">旅行の名前を入れて「作る」を押し、できたページをメンバーに送ります。</div></div><div style="margin-top:16px"><b>一覧から外す</b><div class="s">このスマホの一覧から消えるだけで、割り勘のデータは消えません。</div></div>'
+    : more ? MORE.map(([t, s]) => `<details><summary>${t}</summary><div>${s}</div></details>`).join('')
+    : [['active', '払ったら、支払いを追加', 'レシートの写真だけでも大丈夫'], ['paying', '払った人は「送った」、もらった人は「受け取った」', 'どちらかが押せば済み'], ['settled', '全員済んだら自動で完了', 'あとから見返せます']]
+      .map(([s, t, d]) => `<div class="gs"><span style="background:${TONE[s]}">${STAGE_NAME[s]}</span><div><b>${t}</b><div class="s sub">${d}</div></div></div>`).join('');
+  $('guideMore').classList.toggle('hidden', !key);
+  $('guideMore').textContent = more ? 'もどる' : 'くわしく見る';
+  $('guideMore').onclick = () => showGuide(!more);
+  openOv('guideModal');
 }
-function openGuide() { $('guideBody').innerHTML = guideHtml(); $('guideModal').classList.remove('hidden'); lsSet(GUIDE_SEEN, '1'); }
-function closeGuide() { $('guideModal').classList.add('hidden'); }
+function openGuide() { showGuide(false); if (key) lsSet(GUIDE_SEEN, '1'); }
 // 割り勘ページを初めて開いたときだけ自動で出す（「あなたは誰？」を閉じたあと）
 function maybeGuide() {
   if (fromAdmin || !key || !dataLoaded || lsGet(GUIDE_SEEN)) return;
-  if (!$('whoModal').classList.contains('hidden')) return;
+  if (['whoModal', 'addModal'].some(id => !$(id).classList.contains('hidden'))) return;
   openGuide();
 }
-$('helpBtn').onclick = openGuide;
-$('guideClose').onclick = closeGuide;
-$('guideOk').onclick = closeGuide;
-$('guideModal').onclick = e => { if (e.target === $('guideModal')) closeGuide(); };
-$('whoHelpBtn').onclick = () => $('whoHelp').classList.toggle('hidden');
+$('helpBtn').onclick = openGuide; $('topHelpBtn').onclick = openGuide;
+
+// 下から出る画面は「閉じる」と、外側を押すと閉じる
+function closeAny(ov) {
+  if (ov.id === 'pop') popDone?.(-1);
+  else if (ov.id === 'sheet') closeSheet();
+  else if (ov.id === 'whoModal') $('whoSkip').click();
+  else { ov.classList.add('hidden'); if (ov.id === 'addModal' && key && dataLoaded) renderWho(); }
+}
+document.querySelectorAll('.ov').forEach(ov => {
+  ov.addEventListener('click', ev => { if (ev.target === ov) closeAny(ov); });
+  ov.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeAny(ov)));
+});
+document.addEventListener('keydown', ev => { if (ev.key !== 'Escape') return; const o = [...document.querySelectorAll('.ov:not(.hidden)')].sort((a, b) => (+getComputedStyle(b).zIndex) - (+getComputedStyle(a).zIndex))[0]; if (o) closeAny(o); });
 
 async function start() {
   key = getKey();
   if (!key) {
-    $('noKey').classList.remove('hidden'); $('nav').classList.add('hidden');
+    $('top').classList.remove('hidden');
     $('newKeyBtn').onclick = () => {
       const k = newKey();
       lsSet('warikan-newname-' + k, $('newName').value.trim().slice(0, 40));
@@ -1602,19 +1780,18 @@ async function start() {
     renderHistory();
     return;
   }
-  $('app').classList.remove('hidden'); $('fab').classList.remove('hidden'); $('lead').classList.add('hidden'); $('backLink').classList.remove('hidden');
-  $('shareUrl').textContent = cleanUrl();
+  $('app').classList.remove('hidden'); setTab('home'); renderHead();
   { const s = shioriPath(); if (s) { $('shioriLink').href = 'https://yukit0328.github.io/' + s; $('shioriLink').classList.remove('hidden'); } }
-  bindForms();
+  bindForms(); bindPeople();
   if (firebaseConfig) {
     try { store = await firestoreStore(key); }
-    catch (err) { console.error(err); $('modeBanner').innerHTML = '<div class="banner alert">データベースに接続できませんでした。通信状態を確認して、ページを開き直してください。</div>'; return; }
+    catch (err) { console.error(err); $('modeBanner').innerHTML = '<div class="banner alert">データベースに接続できませんでした。通信状態を確認して、ページを開き直してください。</div>'; $('pHome').innerHTML = ''; return; }
   } else {
     store = localStore(key);
-    $('modeBanner').innerHTML = '<div class="banner warn"><b>お試しモード</b>：データベースが未設定のため、入力はこのブラウザの中だけに保存されます。ほかの人には見えません。</div>';
+    $('modeBanner').innerHTML = '<div class="banner warn"><b>お試しモード</b>：入力はこのブラウザの中だけに保存されます。ほかの人には見えません。</div>';
   }
   if (fromAdmin) {
-    $('modeBanner').innerHTML = '<div class="banner warn">管理画面から開いています。このスマホの一覧には入りません。<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="quietChk"' + (quiet ? ' checked' : '') + '> 履歴を残さない（変更履歴・「修正：」の表示に残りません）</label></div>';
+    $('modeBanner').innerHTML = '<div class="banner warn">管理画面から開いています。このスマホの一覧には入りません。<label><input type="checkbox" id="quietChk"' + (quiet ? ' checked' : '') + '> 履歴を残さない（変更履歴・「修正：」の表示に残りません）</label></div>';
     $('quietChk').onchange = e => { quiet = e.target.checked; lsSet('warikan-admin-quiet', quiet ? '1' : '0'); };
   }
   else histTouch(key, {});
@@ -1628,14 +1805,12 @@ async function start() {
       return;
     }
     tripMeta = m; renderMeta();
-    if (dataLoaded) render();   // 消したもののお知らせを出し直す
   });
   startBoard(); startHistory();
   store.subscribe((m, e) => { members = m; expenses = e; dataLoaded = true; render(); },
     err => { console.error(err); $('modeBanner').innerHTML = `<div class="banner alert">データを読み込めませんでした（${esc(err?.code || '')}）。URLが正しいか確認してください。</div>`; });
 }
-// 下のナビはURLの合言葉（#k=…）を消さないよう、URLを変えずにスクロールする
-document.querySelectorAll('[data-go]').forEach(a => a.onclick = ev => { ev.preventDefault(); if (a.dataset.go === 'boardSec' && boardFocusId) { boardFocusId = ''; renderBoard(); } $(a.dataset.go).scrollIntoView(); });   // 下の「相談」からは全部表示
+$('nav').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'chat' && boardFocusId) { boardFocusId = ''; $('bExp').value = ''; renderBoard(); } setTab(b.dataset.tab); });   // 下の「相談」からは全部見せる
 // 合言葉が変わったときだけ開き直す
 window.addEventListener('hashchange', () => { if (getKey() !== key) location.reload(); });
 start();
