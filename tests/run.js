@@ -195,7 +195,7 @@ test('入れる案：事業割合・メモ・私用にするもボタンで入�
   await p.evaluate(() => __t.openEdit('h')); await p.waitForTimeout(200);
   ok((await p.textContent('#eConsult')).includes('私用にする'), '私用の案');
   await p.click('#eConsult [data-fix]'); await p.waitForTimeout(600);
-  const h = await ex(p, 'h'); eq([h.status, h.privCheck], ['private', 'draft'], '私用の下書きになる（申請はしない）');
+  const h = await ex(p, 'h'); eq([h.status, h.privCheck], ['private', 'wait'], '私用で完了し、確認は自動で頼む');
   return p;
 });
 
@@ -685,7 +685,7 @@ test('検索：期間はカレンダーで続けて押す。同じ日2回でそ�
   eq([await p.$eval('#fFrom', el => el.value), await p.$eval('#fTo', el => el.value)], ['2026-09-04', '2026-09-05'], 'から・まで');
   ok(await p.$eval('#rgPop', el => el.classList.contains('hidden')), '2回目で閉じる');
   eq((await p.$$eval('#list .exp', l => l.map(x => x.dataset.id))).sort(), ['a', 'c'], '期間の分');
-  ok((await p.textContent('#fRange')).includes('9/4 〜 9/5'), 'ボタンに期間');
+  ok((await p.textContent('#fRange')).match(/9\/4 〜 (\d+\/)?9\/5/), 'ボタンに期間');
   await pick(['2026-09-04', '2026-09-04']);
   eq(await p.$eval('#fTo', el => el.value), '2026-09-04', 'まで');
   eq(await p.$$eval('#list .exp', l => l.map(x => x.dataset.id)), ['a'], 'その日だけ');
@@ -1275,6 +1275,80 @@ test('支払方法：設定の欄で行を消してまとめたら、消した�
   await p.click('#sSave'); await p.waitForTimeout(1200);
   ok(p.dialogs.some(d => d.includes('どの名前に付け替えますか')), '聞く');
   eq([(await ex(p, 'a')).payMethod, (await stOf(p, 's1')).source], ['JCBカード', 'JCBカード'], '付け替わる');
+  return p;
+});
+
+const ask = p => p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('keihi-trial')).consult).filter(c => c.by === 'Yuki').map(c => [c.expenseId, c.k]));
+test('私用は保存で完了：どちらのボタンでも確認が1回だけ頼まれ、分類だけ直しても頼み直さない', async b => {
+  const p = await open(b, {});
+  await p.evaluate(() => __t.openNew()); await p.waitForTimeout(200);
+  await p.check('#ePriv'); eq(await p.textContent('#eSaveDone'), '保存', 'ボタンの名前');
+  await p.fill('#eVendor', 'スーパー'); await p.click('#eSaveDone'); await p.waitForTimeout(300);
+  eq((await p.evaluate(() => __t.ex().length)), 0, '金額が空なら止まる');
+  await p.fill('#eAmount', '800'); await p.click('#eSaveDraft'); await p.waitForTimeout(600);
+  const id = await p.evaluate(() => __t.ex()[0].id);
+  eq((await ex(p, id)).privCheck, 'wait', '完了'); eq(await ask(p), [[id, 'private']], '確認を1回');
+  await p.evaluate(id => { document.querySelectorAll('.overlay').forEach(o => o.classList.add('hidden')); __t.openEdit(id); }, id); await p.waitForTimeout(200);
+  ok(!(await p.textContent('#eStatus')).includes('申請中'), '申請中と出さない');
+  await p.selectOption('#eHh', '食費'); await p.click('#eSaveDone'); await p.waitForTimeout(500);
+  eq([(await ex(p, id)).household, (await ask(p)).length], ['食費', 1], '分類だけなら頼み直さない');
+  await p.click('#tabs button[data-t="consult"]'); await p.waitForTimeout(200);
+  ok((await p.textContent('#cList')).includes('アプリ（自動）'), '自動で頼んだ文は「あなた」と出さない');
+  await p.evaluate(id => __t.applyConsultAnswers([{ id: 'v1', by: '節税くん', text: '打合せなら', expenseId: id, verdict: 'biz' }]), id); await p.waitForTimeout(500);
+  eq((await ex(p, id)).privCheck, 'maybe', '経費にできるかもは残る');
+  return p;
+});
+test('私用の写真：読めたら完了。自信なし・同じレシート・AIが私用と見ただけなら入力待ち', async b => {
+  const r = { status: 'reading', wantPriv: true };
+  const p = await open(b, { expenses: { a: r, c: r, d: r, u: { status: 'reading', wantUnk: true }, old: { date: '2026-11-01', amount: 500, vendor: 'X店', status: 'done', enteredAt: 1 } } });
+  await p.evaluate(() => __t.applyAiResults([{ id: 'r1', expenseId: 'a', amount: 100, date: '2026-11-10', vendor: 'A' }, { id: 'r2', expenseId: 'c', amount: 200, date: '2026-11-10', vendor: 'C', note: '【自信なし】金額がかすれています' },
+    { id: 'r3', expenseId: 'd', amount: 500, date: '2026-11-01', vendor: 'X店' }, { id: 'r4', expenseId: 'u', amount: 300, date: '2026-11-10', vendor: 'U', kind: 'private' }])); await p.waitForTimeout(900);
+  eq(await Promise.all(['a', 'c', 'd', 'u'].map(async i => (await ex(p, i)).privCheck)), ['wait', 'draft', 'draft', 'draft'], '完了するのは1件');
+  eq(await ask(p), [['a', 'private']], '確認を頼むのも1件');
+  eq(await p.evaluate(() => __t.notices().filter(n => n.ok).map(n => n.id)), ['u'], 'OKが出るのは、あやしくないものだけ');
+  await p.evaluate(() => __t.openEdit('c')); await p.waitForTimeout(200); await p.click('#eSaveDone'); await p.waitForTimeout(500);
+  eq([(await ex(p, 'c')).privCheck, (await ex(p, 'c')).aiNote], ['wait', '金額がかすれています'], '開いて保存したら完了');
+  return p;
+});
+test('お知らせのOK：写真の経費と定期を、開かずに1回で確認へ送る', async b => {
+  const e = { date: '2026-11-10', status: 'draft', payMethod: '現金', noticeK: 'read' }, v = id => ({ expenseId: id, kind: 'photo', fileId: 'F' + id, name: 'r.jpg' });
+  const p = await open(b, { expenses: { a: { ...e, amount: 1000, vendor: '文具', category: '消耗品費' }, m: { ...e, amount: 2000, vendor: 'カフェ', category: '会議費' }, g: { ...e, amount: 3000, vendor: '料亭', category: '接待交際費', purpose: '打合せ' },
+    w: { ...e, amount: 4000, vendor: '店', category: '消耗品費', aiNote: '私用の可能性：食料品' }, j: { ...e, amount: 5000, vendor: '店2', category: '消耗品費', noticeK: 'reject' },
+    t0: { ...e, date: '2026-10-01', amount: 80000, vendor: '家賃', category: '地代家賃', status: 'done', recurringId: 'R', noReceipt: true, noReceiptWhy: '定期' }, t1: { ...e, date: '2026-11-01', amount: 85000, vendor: '家賃', category: '地代家賃', recurringId: 'R', noReceipt: true, noReceiptWhy: '定期' } },
+    evidence: { va: v('a'), vm: v('m'), vg: v('g'), vw: v('w'), vj: v('j') } });
+  const n = await p.evaluate(() => __t.notices().filter(n => n.ok).map(n => [n.id, n.text]));
+  eq(n.map(x => x[0]).sort(), ['a', 't1'], 'OKが出るもの');
+  ok(n.find(x => x[0] === 't1')[1].includes('前の月は80,000円'), '定期は前の月とちがう金額を知らせる');
+  await p.click('#tabs button[data-t="bell"]'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = document.querySelector('.bok[data-id="a"]'); b.click(); b.click(); }); await p.waitForTimeout(700);
+  eq([(await ex(p, 'a')).status, await ask(p), await p.isVisible('#editSheet')], ['applied', [['a', 'apply']], false], '1回だけ送る・画面は開かない');
+  return p;
+});
+test('明細の○：1件ずつならそのまま確認へ。会議費で目的が空・まとめて決めたものは下書き', async b => {
+  const s = (id, desc) => ({ [id]: { source: '個人カード', date: '2026-11-10', amount: 1000 + desc.length, desc, decision: '' } });
+  const p = await open(b, { statements: { ...s('s1', '文具のお店'), ...s('s2', 'カフェのお店だよ'), ...s('s3', 'ソフト会社') }, learn: { 'ソフト会社': { d: 'biz', c: '消耗品費' } } });
+  await p.evaluate(() => __t.goTab('sort')); await p.waitForTimeout(300);
+  const biz = async (id, cat) => { await p.selectOption(`.st[data-id="${id}"] .m-cat`, cat); await p.click(`.st[data-id="${id}"] .m-biz`); await p.waitForTimeout(900); };
+  await biz('s1', '消耗品費'); await biz('s2', '会議費');
+  await p.click('#mAcceptAll'); await p.waitForTimeout(900);
+  eq(await Promise.all(['st-s1', 'st-s2', 'st-s3'].map(async i => (await ex(p, i)).status)), ['applied', 'draft', 'draft'], '状態');
+  eq([await ask(p), (await ex(p, 'st-s1')).rcLater], [[['st-s1', 'apply']], true], '送ったのは1件・レシートはあとで');
+  return p;
+});
+test('直す前の内容への承認は使わない', async b => {
+  const now = Date.now(), did = q => require('crypto').createHash('sha256').update(`${q}/ベテランくん`).digest('hex').slice(0, 24);
+  const p = await open(b, { expenses: { a: { date: '2026-11-01', amount: 9000, vendor: 'x', category: '消耗品費', status: 'applied', payMethod: '現金' } },
+    consult: { q1: { expenseId: 'a', by: 'Yuki', text: '承認をお願いします（申請）', qid: 'Q1', k: 'apply', at: now - 9000 }, q2: { expenseId: 'a', by: 'Yuki', text: '承認をお願いします（申請）', qid: 'Q2', k: 'apply', at: now - 5000 } } });
+  const ans = q => p.evaluate(id => __t.applyConsultAnswers([{ id, by: 'ベテランくん', text: 'よいです', expenseId: 'a', verdict: 'approve' }]), did(q)).then(() => p.waitForTimeout(500));
+  await ans('Q1'); eq((await ex(p, 'a')).status, 'applied', '前の依頼への答えでは変わらない');
+  ok((await p.evaluate(() => __t.consult().map(c => c.text))).some(t => t.startsWith('（直す前の内容への答え）')), '会話には残す');
+  await ans('Q2'); eq((await ex(p, 'a')).status, 'done', '今の依頼への答えで承認');
+  return p;
+});
+test('確認の返事が1日来なければ知らせる', async b => {
+  const q = at => ({ by: 'Yuki', text: '承認をお願いします（申請）', at }), now = Date.now(), e = { date: '2026-11-01', amount: 100, status: 'applied' };
+  const p = await open(b, { expenses: { a: e, c: { ...e, vendor: 'z' } }, consult: { q1: { expenseId: 'a', ...q(now - 2 * 864e5) }, q2: { expenseId: 'c', ...q(now - 36e5) } } });
+  const n = await p.evaluate(() => __t.notices().filter(n => n.act === 'wait:')); eq(n.length, 1, '1行'); ok(n[0].text.includes('1件'), '件数');
   return p;
 });
 
