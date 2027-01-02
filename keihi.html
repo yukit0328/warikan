@@ -733,7 +733,7 @@ const firebaseConfig = {
   messagingSenderId: "670510838103",
   appId: "1:670510838103:web:110e53e7d0d86332780e12"
 };
-const VERSION = '2026-12-24a';
+const VERSION = '2027-01-02a';
 document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#verNo, .verNo').forEach(v => v.textContent = VERSION); });
 const FB_VER = '12.19.0';
 const BOOK = 'main';   // 帳簿。法人化したら帳簿を増やす
@@ -889,7 +889,7 @@ function firestoreStore() {
     // 見回りが「済み」にした依頼箱の残り（中身は空）を片付ける。消せるのは管理者だけ
     sweepQueues: async () => { for (const c of ['keihiAiQueue', 'keihiConsultQueue']) { const q = await fs.getDocs(fs.query(fs.collection(db, c), fs.where('book', '==', BOOK), fs.where('done', '==', true))); for (const d of q.docs) await fs.deleteDoc(d.ref).catch(() => {}); } },
     addConsult: (id, data) => fs.setDoc(ref('consult', id), { ...data, at: fs.serverTimestamp() }),
-    enqueueConsult: data => fs.addDoc(fs.collection(db, 'keihiConsultQueue'), { ...data, createdAt: fs.serverTimestamp() }),
+    enqueueConsult: (data, id) => { const d = { ...data, createdAt: fs.serverTimestamp() }; return id ? fs.setDoc(fs.doc(db, 'keihiConsultQueue', id), d) : fs.addDoc(fs.collection(db, 'keihiConsultQueue'), d); },
     deleteConsultAnswer: id => fs.deleteDoc(fs.doc(db, 'keihiConsultAnswer', id)),
     deleteMail: id => fs.deleteDoc(fs.doc(db, 'keihiMailInbox', id)),
     gasToken: async () => { const d = await fs.getDoc(fs.doc(db, 'config', 'gas')); return d.exists() ? String(d.data().token || '') : ''; },
@@ -1093,7 +1093,7 @@ async function applyAiResults(list) {
     if (!e || aiDone.has(r.id)) continue;   // 経費が見つからない結果は消さずに残す
     aiDone.add(r.id);
     {
-      const before = snap(e), next = { ...e };
+      const before = snap(e), next = { ...e }; let autoPriv = false;
       if (r.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) delete r.date;
       if (r.invoiceNo !== undefined && !/^T\d{13}$/.test(r.invoiceNo)) delete r.invoiceNo;
       if (r.taxRate !== undefined && !['10', '8', 'mixed', 'none'].includes(r.taxRate)) delete r.taxRate;
@@ -1112,6 +1112,8 @@ async function applyAiResults(list) {
         const priv = next.wantPriv || (next.wantUnk && r.kind === 'private');   // わからない→AIが私用と見たら私用の下書き
         if (next.wantUnk && r.kind === 'private') fill.push('kind');
         next.status = priv ? 'private' : 'draft'; if (priv) next.privCheck = 'draft';
+        // 撮る前に「私用」を選んだものは、読めたら完了。AIが私用と見ただけのもの・あやしいものは、確かめてもらう
+        if (priv && next.wantPriv && next.date && next.amount > 0 && !lookWhy(next)) { next.privCheck = 'wait'; autoPriv = true; }
       }
       if (fill.length) { next.aiFill = fill; if (r.why) next.aiWhy = String(r.why).slice(0, 300); }
       delete next.wantPriv; delete next.wantUnk;
@@ -1121,7 +1123,10 @@ async function applyAiResults(list) {
         await store.setExpense(e.id, clean(next));
         await store.addHistory({ expenseId: e.id, action: 'ai', by: 'おてつだいAI', before, after: snap(next) });
         expenses = expenses.map(x => x.id === e.id ? { ...next, id: e.id } : x);
-        if (!(await tryLink(e.id)))   // レシート待ちの経費に当たれば、そちらにひも付けて終わり
+        if (autoPriv) {
+          try { await sendConsult(e.id, next, PRIV_Q, 'private', 'auto-' + e.id); }
+          catch (err) { console.warn('auto private', err?.code || err); await store.setExpense(e.id, clean({ ...next, privCheck: 'draft' })); }
+        } else if (!(await tryLink(e.id)))   // レシート待ちの経費に当たれば、そちらにひも付けて終わり
           askPost(e.id, next, 'review').catch(err => console.warn('review', err));   // 節税くん・ベテランくんに見てもらう（言うことがなければ黙る）
       } catch (err) { console.warn('ai apply', err?.code || err); continue; }
     }
@@ -1184,7 +1189,7 @@ function renderChips() {
     const show = (b.dataset.m || '').split(' ').includes(listKind);
     b.classList.toggle('hidden', !show); if (!show) b.classList.remove('on');
   });
-  $('fDone').textContent = listKind === 'kakei' ? '受理済み' : listKind === 'all' ? '承認・受理済み' : '承認済み';
+  $('fDone').textContent = listKind === 'kakei' ? '保存済み' : listKind === 'all' ? '承認・保存済み' : '承認済み';
   $('fTagRow').classList.toggle('hidden', !all.length);
   for (const id of ['fSt', 'fFlag']) $(id).closest('.chiprow').classList.toggle('hidden', listKind === 'todo');   // 未仕分けには状態・印がない
 }
@@ -1355,6 +1360,48 @@ const privBulkOk = e => !e.deleted && e.status === 'private' && e.privCheck === 
 const rejectedAsIs = e => e.status === 'draft' && e.noticeK === 'reject';
 const bulkOk = e => !e.deleted && e.status === 'draft' && !rejectedAsIs(e) && !isClosed(e.date) && !upIds.has(e.id) && !checkDone(e, e.id).filter(m => m !== '証憑（写真・PDF）').length;
 const anyBulkOk = e => bulkOk(e) || privBulkOk(e);
+// 1件を申請する（私用なら確認に出す）。'ok'＝送った、'fail'＝送れず下書きに戻した、''＝今は送れない（もう申請済みなど）
+async function applyOne(id) {
+  const e = expenses.find(x => x.id === id);   // 押したあとに状態が変わったもの（申請済みなど）は飛ばす。2重に申請しない
+  if (!e || !anyBulkOk(e)) return '';
+  const isPriv = privBulkOk(e), next = { ...e }; delete next.id;
+  if (isPriv) { next.privCheck = 'wait'; delete next.hhSuggest; delete next.privTax; delete next.privVet; }
+  else { next.status = 'applied'; if (!e.noReceipt && !evOf(e.id).length) next.rcLater = true; else delete next.rcLater; }
+  try {
+    await store.setExpense(e.id, clean(next));
+    await store.addHistory({ expenseId: e.id, action: 'apply', by: by(), before: snap(e), after: snap(next) });
+    try { await sendConsult(e.id, next, isPriv ? PRIV_Q : '承認をお願いします（申請）', isPriv ? 'private' : 'apply'); }
+    catch (err) { console.error(err); await store.setExpense(e.id, clean(isPriv ? { ...next, privCheck: 'draft' } : { ...next, status: 'draft' })); return 'fail'; }
+    expenses = expenses.map(x => x.id === e.id ? { ...next, id: e.id } : x);
+    return 'ok';
+  } catch (err) { console.warn('apply', err?.code || err); return 'fail'; }
+}
+// ----- チェックは入れるときの1回だけ（27/1/2 Yuki）-----
+// Yukiが自分で決めた支払いはそのまま確認へ送る。写真の経費と定期は、お知らせで中身を見て「OK」を1回押す。
+// あやしいもの（AIに自信がない・申し送りと合わない・私用かも・同じレシートかも）は、OKを出さずに開いて確かめてもらう
+const lookWhy = e => sameReceiptOf(e) ? '同じレシートかもしれないよ。' : /^【自信なし】/.test(e.aiNote || '') ? 'AIがうまく読めなかったところがあるよ。' : e.aiMismatch ? '申し送りとレシートが合っていないよ。' : e.status !== 'private' && /私用の可能性/.test(e.aiNote || '') ? '私用かもしれないよ。' : '';
+// 会議費は目的、接待交際費は目的と同席者がないと差し戻されやすいので、入れてから送る
+const meetMiss = e => e.status === 'private' ? [] : [...(['会議費', '接待交際費'].includes(e.category) && !e.purpose ? ['目的'] : []), ...(e.category === '接待交際費' && !e.guests ? ['同席者'] : [])];
+const okReady = e => anyBulkOk(e) && !lookWhy(e) && !meetMiss(e).length;
+function okSay(e) {
+  if (e.status === 'private') return `${fmtDate(e.date)}・${e.household || '分類は空'}。合っていれば「OK」を押してね。`;
+  const c = `${e.category || '科目はベテランくんが決めるよ'}${ratioOf(e) < 100 ? `（事業${ratioOf(e)}%）` : ''}`;
+  if (e.recurringId) {
+    const p = expenses.filter(x => x.recurringId === e.recurringId && !x.deleted && x.id !== e.id && x.date < e.date && x.amount).sort((a, b) => b.date.localeCompare(a.date))[0];
+    return `${fmtDate(e.date)}・${c}。${p && p.amount !== e.amount ? `前の月は${yen(p.amount)}だったよ。この金額でOK？` : `今月も${yen(e.amount)}でOK？`}`;
+  }
+  return `${fmtDate(e.date)}・${c}${!e.noReceipt && !evOf(e.id).length ? '・レシートはあとで' : ''}。合っていれば「OK」を押してね。`;
+}
+const okBusy = new Set();
+async function okSend(id) {
+  if (okBusy.has(id)) return;
+  const e = expenses.find(x => x.id === id);
+  if (!e || !okReady(e)) { renderBell(); return; }
+  okBusy.add(id); renderBell();
+  let r = ''; try { r = await applyOne(id); } finally { okBusy.delete(id); }
+  toast(r === 'ok' ? (e.status === 'private' ? '保存しました' : '確認に送りました') : '送れませんでした。もう一度押してください');
+  renderBell();
+}
 let bulkBusy = false;
 async function bulkApply(list) {
   if (bulkBusy) { toast('まとめて申請しています。少し待ってね'); return; }
@@ -1365,19 +1412,7 @@ async function bulkApply(list) {
   if ($('fBulk')) $('fBulk').disabled = true;
   toast(`${list.length}件 を申請しています…`);
   try { for (const e0 of list) {
-    const e = expenses.find(x => x.id === e0.id);   // 押したあとに状態が変わったもの（申請済みなど）は飛ばす。2重に申請しない
-    if (!e || !anyBulkOk(e)) continue;
-    const isPriv = privBulkOk(e), next = { ...e }; delete next.id;
-    if (isPriv) { next.privCheck = 'wait'; delete next.hhSuggest; delete next.privTax; delete next.privVet; }
-    else { next.status = 'applied'; if (!e.noReceipt && !evOf(e.id).length) next.rcLater = true; else delete next.rcLater; }
-    try {
-      await store.setExpense(e.id, clean(next));
-      await store.addHistory({ expenseId: e.id, action: 'apply', by: by(), before: snap(e), after: snap(next) });
-      try { await sendConsult(e.id, next, isPriv ? PRIV_Q : '承認をお願いします（申請）', isPriv ? 'private' : 'apply'); }
-      catch (err) { console.error(err); await store.setExpense(e.id, clean(isPriv ? { ...next, privCheck: 'draft' } : { ...next, status: 'draft' })); fail++; continue; }
-      expenses = expenses.map(x => x.id === e.id ? { ...next, id: e.id } : x);
-      n++;
-    } catch (err) { console.warn('bulk', err?.code || err); }
+    const r = await applyOne(e0.id); if (r === 'ok') n++; else if (r === 'fail') fail++;
   } } finally { bulkBusy = false; }
   toast(`${n}件 申請しました。見回りで確認します${fail ? `（${fail}件 は送れませんでした。もう一度押してね）` : ''}`);
 }
@@ -1517,11 +1552,12 @@ const postOf = (c, when, text, inner = '', act = '') => `<div class="post"${act 
 function todoSay(e) {
   if (e.status === 'private') {
     const m = []; if (!e.date) m.push('取引日'); if (!e.amount) m.push('金額');
-    return m.length ? `${m.join('・')}が入っていないよ。開いて入れてから「私用として申請」を押してね。` : `そろっているよ${e.household ? '' : '（家計の分類は空ならベテランくんが決めるよ）'}。開いて「私用として申請」を押してね。`;
+    return m.length ? `${m.join('・')}が入っていないよ。開いて入れて「保存」を押してね。` : lookWhy(e) ? `${lookWhy(e)}開いて確かめて「保存」を押してね。` : 'そろっているよ。お知らせの「OK」か、開いて「保存」を押してね。';
   }
   const miss = checkDone(e, e.id).map(m => m.replace(/（.*/, ''));
   const cat = e.category ? '' : '科目は空のままでも、申請するとベテランくんが決めるよ。';
-  if (!miss.length) return 'そろっているよ。開いて中身が合っていれば「申請する」を押してね。' + cat;
+  if (lookWhy(e)) return lookWhy(e) + '開いて確かめて「申請する」を押してね。' + cat;
+  if (!miss.length) return 'そろっているよ。お知らせの「OK」か、開いて「申請する」を押してね。' + cat;
   const ev = miss.includes('証憑') ? (e.fromStatement ? 'カード明細から作ったのでレシートがないよ。' : 'レシートの写真がまだだよ。') + 'レシートが手元になければ、そのまま申請して大丈夫。あとで撮れば自動でひも付けるよ（レシートがないものは「領収書なし」にして理由を書いてね）。' : '';
   const rest = miss.filter(m => m !== '証憑');
   return (rest.length ? `${rest.join('・')}がまだだよ。` : '') + ev + (rest.length ? '入れたら「申請する」を押してね。' : '') + cat;
@@ -1717,15 +1753,15 @@ function notices() {
   for (const e of expenses) {
     if (e.deleted) continue;
     const posts = postsOf(e).filter(p => notifies(p)), lp = posts[posts.length - 1];
-    let at = Math.max(e.noticeAt || 0, enteredKey(e)), c, text, open = false, act = 'e:' + e.id;
+    let at = Math.max(e.noticeAt || 0, enteredKey(e)), c, text, okb = false, open = false, act = 'e:' + e.id;
     if (sameReceiptOf(e)) { c = 'keihi'; text = '同じレシートを2回入れたかも。もう保存済みなら、こちらは削除して大丈夫だよ。'; open = true; act = 'post:' + e.id; }
     else if (e.status === 'draft' && e.noticeK === 'reject') { c = 'vet'; text = '差し戻しました。相談を見て直してください。'; open = true; }
     else if (e.status === 'draft' && lp) { c = charOfBy(lp.by) || 'keihi'; text = lp.text; open = true; at = Math.max(at, lp.at || 0); act = 'post:' + e.id; }
-    else if (e.status === 'draft') { c = 'keihi'; text = (e.noticeK === 'read' ? '読み取ったよ。' : '') + todoSay(e); open = true; }
+    else if (e.status === 'draft') { c = 'keihi'; okb = okReady(e); text = okb ? okSay(e) : (e.noticeK === 'read' ? '読み取ったよ。' : '') + todoSay(e); open = true; }
     else if (e.status === 'private' && e.privCheck === 'maybe') { c = 'setsu'; text = 'これ、経費にできるかも。理由は相談を見てね。'; open = true; }
-    else if (e.status === 'private' && e.privCheck === 'draft') { c = 'kakei'; text = '私用の下書きだよ。' + todoSay(e); open = true; }
-    else if (e.status === 'private' && e.privCheck === 'wait') { c = 'kakei'; text = '私用の申請を受け取ったよ。見回りで確認するね。'; }
-    else if (e.status === 'private' && (e.privCheck === 'ok' || e.privCheck === 'kept')) { c = 'kakei'; text = `受理して家計簿に入れたよ（${e.household || '分類なし'}）。`; }
+    else if (e.status === 'private' && e.privCheck === 'draft') { c = 'kakei'; text = '私用だよ。' + (okReady(e) ? okSay(e) : todoSay(e)); open = true; okb = okReady(e); }
+    else if (e.status === 'private' && e.privCheck === 'wait') { c = 'kakei'; text = `家計簿に入れたよ（${e.household || '分類なし'}）。`; }
+    else if (e.status === 'private' && (e.privCheck === 'ok' || e.privCheck === 'kept')) { c = 'kakei'; text = `家計簿に入れたよ（${e.household || '分類なし'}）。`; }
     else if (e.catSuggest && (e.status === 'done' || e.status === 'applied')) { c = 'vet'; text = `承認しました。ただ科目は「${e.catSuggest}」のほうが合いそう。開いてワンタップで直せるよ。`; open = true; }
     else if (e.noticeK === 'rclink' && (e.status === 'done' || e.status === 'applied')) { c = 'keihi'; text = 'あとから撮ったレシートを、この経費にひも付けたよ。'; }
     else if (e.status === 'done' && e.noticeK === 'approve') { c = 'vet'; text = `承認しました${e.rcLater && !evOf(e.id).length ? '（レシートは撮ったら自動でひも付けるよ）' : ''}。`; }
@@ -1736,7 +1772,13 @@ function notices() {
     const lr = lp && (lp.replies || []).slice(-1)[0];   // 投稿に返信して、まだ返事がない
     const doing = open && (consultState(e.id) === 'wait' || lr?.by === 'Yuki');   // 相談でコメント済み（答え待ち）は「対応中」にして未対応から外す
     if (doing) open = false;
-    out.push({ c, about: name(e), text, open, doing, at, act, id: e.id });
+    out.push({ c, about: name(e), text, open, doing, at, act, id: e.id, ok: okb && open });
+  }
+  {   // 確認の返事が1日たっても来ないもの（私用は「申請中」を出さないので、止まったらここで知らせる）
+    const last = new Map(); for (const c of consult) if (!c.old && (c.at || 0) >= (last.get(c.expenseId)?.at || 0)) last.set(c.expenseId, c);
+    const late = id => { const c = last.get(id); return c?.by === 'Yuki' && c.at > 0 && Date.now() - c.at > 864e5 ? c.at : 0; };
+    const l = [...expenses.filter(e => !e.deleted && (e.status === 'applied' || (e.status === 'private' && e.privCheck === 'wait'))).map(e => late(e.id)), ...statements.filter(x => x.decision === 'private' && x.privCheck === 'wait').map(x => late('st-' + x.id))].filter(Boolean);
+    if (l.length) out.push({ c: 'vet', about: '確認の返事', text: `1日たっても返事が来ていないものが ${l.length}件 あるよ。見回りが止まっているかもしれないよ。`, open: true, at: Math.min(...l) + 864e5, act: 'wait:' });
   }
   const stAt = l => Math.max(0, ...l.map(x => ms(x.updatedAt) || ms(x.createdAt) || 0));
   const todo = statements.filter(x => !x.decision);
@@ -1791,10 +1833,11 @@ function renderBell() {
   if (loaded) { const live = new Set(all.map(n => n.mk)), keep = marks.b.filter(k => live.has(k)); if (keep.length !== marks.b.length) { marks.b = keep; saveMarks(); } }   // 直して文が変わった行の印は消す
   const list = bellFilter === 'open' ? all.filter(n => n.open) : all, nOpen = all.filter(n => n.open).length;
   $('bOpenN').textContent = nOpen ? nOpen + '件' : '';
-  $('bList').innerHTML = list.length ? list.slice(0, 80).map(n => `<div class="todo${n.open ? '' : ' done'}${n.at > bellSeenOnOpen || n.marked ? ' new' : ''}" data-act="${esc(n.act)}" data-mk="${esc(n.mk)}">${av(n.c, 'sm')}<div class="t"><b>${CHARS[n.c].name}</b> <span class="note">@${esc(meName())}</span><br>${esc(n.about)}：${esc(n.text.length > 90 ? n.text.slice(0, 90) + '…' : n.text)}<br><span class="note">${n.open ? '<span class="open"></span>未対応・' : n.doing ? '<span class="badge reading">対応中</span> 相談の答え待ち・' : '<span class="ok">✓</span> '}${fmtTime(n.at)}</span>${n.open ? '' : ' <button class="linkbtn shrink bmark" type="button">未読にする</button>'}</div><span class="go">›</span></div>`).join('')
+  $('bList').innerHTML = list.length ? list.slice(0, 80).map(n => `<div class="todo${n.open ? '' : ' done'}${n.at > bellSeenOnOpen || n.marked ? ' new' : ''}" data-act="${esc(n.act)}" data-mk="${esc(n.mk)}">${av(n.c, 'sm')}<div class="t"><b>${CHARS[n.c].name}</b> <span class="note">@${esc(meName())}</span><br>${esc(n.about)}：${esc(n.text.length > 90 ? n.text.slice(0, 90) + '…' : n.text)}<br><span class="note">${n.open ? '<span class="open"></span>未対応・' : n.doing ? '<span class="badge reading">対応中</span> 相談の答え待ち・' : '<span class="ok">✓</span> '}${fmtTime(n.at)}</span>${n.open ? '' : ' <button class="linkbtn shrink bmark" type="button">未読にする</button>'}${n.ok ? `<div style="margin-top:6px"><button class="small shrink bok" type="button" data-id="${esc(n.id)}"${okBusy.has(n.id) ? ' disabled' : ''}>OK</button></div>` : ''}</div><span class="go">›</span></div>`).join('')
     : `<p class="empty">${bellFilter === 'open' ? '未対応はありません。' : 'まだありません。'}</p>`;
   document.querySelectorAll('#t-bell [data-pf]').forEach(el => el.onclick = ev => { ev.stopPropagation(); openProfile(el.dataset.pf); });
   document.querySelectorAll('#t-bell .todo .bmark').forEach(el => el.onclick = ev => { ev.stopPropagation(); markBellUnread(el.closest('.todo').dataset.mk); renderBell(); toast('未読にしました'); });
+  document.querySelectorAll('#t-bell .bok').forEach(el => el.onclick = ev => { ev.stopPropagation(); okSend(el.dataset.id); });
   document.querySelectorAll('#t-bell .todo').forEach(el => el.onclick = () => {
     unmarkBell(el.dataset.mk);
     const [k, v] = el.dataset.act.split(/:(.*)/);
@@ -1803,6 +1846,7 @@ function renderBell() {
     else if (k === 'sort') openSort(v);
     else if (k === 'hhs') { goTab('list'); setChips('fSt'); setChips('fFlag', ['hhs']); setListKind('kakei'); }
     else if (k === 'fix') goTab('fix');
+    else if (k === 'wait') { $('cShow').value = 'wait'; goTab('consult'); }
     else if (k === 'export') goTab('export');
     else if (k === 'list') goTab('list');
     else if (k === 'bulk') { goTab('list'); setChips('fFlag'); setChips('fSt', ['draft']); setListKind('all'); }
@@ -2227,7 +2271,7 @@ async function keepOne(file, past, priv = null, sh = null) {
 // ----- 税理士AI君に相談 -----
 // 質問と経費の中身を暗号にして依頼箱へ。見回りのClaudeが節税くん・ベテランくんとして答え、アプリが相談欄に写す
 const consultOf = id => consult.filter(c => c.expenseId === id).sort((a, b) => (a.at || 0) - (b.at || 0));
-const consultState = id => { const l = consultOf(id); return !l.length ? '' : l[l.length - 1].by === 'Yuki' ? 'wait' : 'ans'; };
+const consultState = id => { const l = consultOf(id).filter(c => !c.old); return !l.length ? '' : l[l.length - 1].by === 'Yuki' ? 'wait' : 'ans'; };
 // 未読＝その会話（またはその経費の相談欄）を開いた後に届いた答え。会話ごとに覚える（一覧を開いただけでは既読にしない）
 // 前のしくみ（全体で1つの既読位置）は、まだ開いていない会話の既読位置として使う
 const SEEN_K = 'keihi-consult-seen', SEEN2_K = 'keihi-consult-seen2';
@@ -2237,8 +2281,11 @@ const seenAt = id => seenMap[id] ?? consultSeen;
 const isUnread = c => c.by !== 'Yuki' && (c.at || 0) > seenAt(c.expenseId) && needsYou(c);
 // 未読にするのは、あなたが何かする必要がある答えだけ（11/10 Yuki）：差し戻し・科目や分類の見直し案・経費にできるかも・質問への答え・入れる案・Myルールの案。
 // 指摘のない承認・受理（「私用でよさそう」など）や、空の欄を埋めただけの答えは、会話には残して既読扱い
-const autoAsk = t => t === PRIV_Q || /^承認をお願いします/.test(t) || /（申請し直し）$/.test(t) || /を入れて申請しました。$/.test(t);
+const isPrivQ = t => t === PRIV_Q || t === PRIV_Q_OLD;   // アプリが自動で送った文
+const whoSaid = c => c.by !== 'Yuki' ? c.by : isPrivQ(c.text) ? 'アプリ（自動）' : 'あなた';
+const autoAsk = t => isPrivQ(t) || /^承認をお願いします/.test(t) || /（申請し直し）$/.test(t) || /を入れて申請しました。$/.test(t);
 function needsYou(c) {
+  if (c.old) return false;   // 直す前の内容への答え
   if (chatOf(String(c.expenseId))) return true;   // キャラとの個別メッセージは話しかけた答え
   if (/^【(差し戻し|経費にできるかも)】/.test(c.text || '') || c.fix || c.memoAdd) return true;
   const l = consultOf(c.expenseId), prev = l.filter(x => x.by === 'Yuki' && (x.at || 0) <= (c.at || 0)).pop();
@@ -2290,7 +2337,7 @@ function renderConsultTab() {
     const { v } = threadInfo(t.id), last = t.l[t.l.length - 1], ai = [...t.l].reverse().find(c => charOfBy(c.by));
     const unread = threadUnread(t.id, t.l);
     return `<div class="dmrow${unread ? ' unread' : ''}" data-id="${esc(t.id)}">${av(chatOf(t.id) || (ai ? charOfBy(ai.by) : 'keihi'))}<div class="dmb"><div class="dmt"><b>${esc(v.vendor || v.item || '（経費が見つかりません）')}</b> <span class="note">${v.amount ? yen(v.amount) : ''}</span><span class="note dmtime">${fmtTime(last.at)}</span></div>
-      <div class="dmp">${consultState(t.id) === 'wait' ? '<span class="badge reading">答え待ち</span> ' : ''}${esc(last.by === 'Yuki' ? 'あなた' : last.by)}：${esc(last.text)}</div>${unread ? '' : '<button class="linkbtn shrink dmmark" type="button">未読にする</button>'}</div>${unread ? '<span class="dot"></span>' : ''}</div>`;
+      <div class="dmp">${consultState(t.id) === 'wait' ? '<span class="badge reading">答え待ち</span> ' : ''}${esc(whoSaid(last))}：${esc(last.text)}</div>${unread ? '' : '<button class="linkbtn shrink dmmark" type="button">未読にする</button>'}</div>${unread ? '<span class="dot"></span>' : ''}</div>`;
   }).join('') : `<p class="empty">${consult.length ? '条件に合う相談はありません。' : 'まだありません（経費を開いて「税理士AI君に相談」から送れます）。'}</p>`;
   $('cList').querySelectorAll('.dmrow').forEach(el => { el.onclick = () => openDm(el.dataset.id);
     const mk = el.querySelector('.dmmark'); if (mk) mk.onclick = ev => { ev.stopPropagation(); markThreadUnread(el.dataset.id); renderConsultTab(); toast('未読にしました'); }; el.querySelector('[data-pf]').onclick = ev => { ev.stopPropagation(); openProfile(el.querySelector('[data-pf]').dataset.pf); }; });
@@ -2306,7 +2353,7 @@ function renderDm() {
   $('dmWho').textContent = ch ? `見回り（5分ごと）で、${CHARS[ch].name}が答えます。` : '見回り（5分ごと）で、節税くんとベテランくんが答えます。';
   $('dmHead').innerHTML = ch ? `<div class="pfhead" style="margin:0">${av(ch)}<div><b>${CHARS[ch].name}</b><p class="note" style="margin:2px 0">${CHARS[ch].bio}</p><p class="note" style="margin:0">経費とは別の、個別のやりとりです。</p></div></div>` : `<div class="exp-m">${fmtDate(v.date)}・${esc(v.category || '科目未選択')}・${v.amount ? yen(v.amount) : '—'} ${v.status ? badgeOf(v.status) : ''}${v.status === 'private' ? privBadge(v.privCheck) : ''}</div>`
     + `<div class="row" style="margin-top:6px;gap:12px">${e ? '<button class="linkbtn shrink" id="dmOpen">経費を開く</button>' : s ? '<button class="linkbtn shrink" id="dmLine">明細の仕分けで見る</button>' : ''}<span></span><button class="linkbtn shrink" id="dmMark">未読にする</button></div>`;
-  $('dmMsgs').innerHTML = (e ? withNotice(dmId, l) : l).map(c => `<div class="cmsg${c.by === 'Yuki' ? ' me' : ''}${c.by !== 'Yuki' && !c.ntc && (c.at || 0) > dmSeen ? ' new' : ''}"><b>${charOfBy(c.by) ? ic(charOfBy(c.by)) : ''}${esc(c.by === 'Yuki' ? 'あなた' : c.by)}・${fmtTime(c.at)}${ntcTag(c)}</b>${esc(c.text)}${memoBtn(c)}${fixBtn(c, dmId)}</div>`).join('')
+  $('dmMsgs').innerHTML = (e ? withNotice(dmId, l) : l).map(c => `<div class="cmsg${c.by === 'Yuki' ? ' me' : ''}${c.by !== 'Yuki' && !c.ntc && (c.at || 0) > dmSeen ? ' new' : ''}"><b>${charOfBy(c.by) ? ic(charOfBy(c.by)) : ''}${esc(whoSaid(c))}・${fmtTime(c.at)}${ntcTag(c)}</b>${esc(c.text)}${memoBtn(c)}${fixBtn(c, dmId)}</div>`).join('')
     + (consultState(dmId) === 'wait' ? `<p class="note">答え待ちです（次の見回り ${nextPatrol()}）。</p>` : '');
   $('dmFoot').classList.toggle('hidden', !e && !s && !ch);
   findApply();
@@ -2355,9 +2402,9 @@ async function useFix(cid, eid) {
   if (c.fix.category && c.fix.category !== e.category) { next.ratio = cats().find(x => x.name === c.fix.category)?.ratio ?? 100; delete next.catSuggest; delete next.catSuggestR; }
   if (ratio !== undefined) { next.ratio = ratio; delete next.catSuggestR; }
   if (memo && !String(e.memo || '').includes(memo)) next.memo = (e.memo ? e.memo + '\n' : '') + memo;
-  if (toPriv && e.status !== 'private') {   // 私用にする：家計簿の下書き。「私用として申請」はあなたが押す
+  if (toPriv && e.status !== 'private') {   // 私用にする：押したのはあなたなので、そのまま保存で完了
     if (e.exportedAt && !confirm('この経費はMF用CSVに出力済みです。私用にしたらMF側の仕訳も消してください。私用にしますか？')) return;
-    Object.assign(next, { status: 'private', privCheck: 'draft' }); delete next.catSuggest; delete next.catSuggestR;
+    Object.assign(next, { status: 'private', privCheck: next.date && next.amount > 0 ? 'wait' : 'draft' }); delete next.catSuggest; delete next.catSuggestR;
   }
   const send = !toPriv && e.status === 'draft' && !checkDone(next, e.id).filter(m => !m.startsWith('証憑')).length;
   if (send) { Object.assign(next, { status: 'applied', noticeK: 'fixed' }); delete next.fixSaved; if (!next.noReceipt && !evOf(e.id).length) next.rcLater = true; }
@@ -2365,7 +2412,11 @@ async function useFix(cid, eid) {
   await store.addHistory({ expenseId: e.id, action: send ? 'apply' : 'edit', by: by(), before: snap(e), after: snap(next) });
   expenses = expenses.map(x => x.id === e.id ? { ...next, id: e.id } : x);
   if (send) await sendConsult(e.id, next, `${c.by}の案（${fixText(c.fix)}）を入れて申請しました。`, 'apply');
-  toast(toPriv ? '私用にしました。家計の分類を確かめて「私用として申請」を押してください' : send ? '入れて申請しました' : e.status === 'draft' ? '入れました。足りないところを入れて申請してください' : '入れました');
+  if (next.privCheck === 'wait' && e.status !== 'private') {
+    try { await sendConsult(e.id, next, PRIV_Q, 'private'); }
+    catch (err) { console.error(err); await store.setExpense(e.id, clean({ ...next, privCheck: 'draft' })); expenses = expenses.map(x => x.id === e.id ? { ...next, privCheck: 'draft', id: e.id } : x); }
+  }
+  toast(toPriv ? '私用にしました' : send ? '入れて申請しました' : e.status === 'draft' ? '入れました。足りないところを入れて申請してください' : '入れました');
   if (editing === e.id && !$('editSheet').classList.contains('hidden')) openEdit(e.id); else renderConsult();
   if (tab === 'dm') renderDm(); renderList?.();
 }
@@ -2390,7 +2441,7 @@ const ntcTag = c => c.ntc ? `<span class="badge${c.ntc.startsWith('未') ? ' dra
 function renderConsult() {
   const l = consultOf(editing);
   if (editing && !$('editSheet').classList.contains('hidden')) markThreadSeen(editing);   // 経費の相談欄で読んだ答えも既読
-  $('eConsult').innerHTML = withNotice(editing, l).map(c => `<div class="cmsg${c.by === 'Yuki' ? ' me' : ''}"><b>${charOfBy(c.by) ? ic(charOfBy(c.by)) : ''}${esc(c.by === 'Yuki' ? 'あなた' : c.by)}・${fmtTime(c.at)}${ntcTag(c)}</b>${esc(c.text)}${memoBtn(c)}${fixBtn(c, editing)}</div>`).join('') + (consultState(editing) === 'wait' ? '<p class="note">答え待ちです。</p>' : '');
+  $('eConsult').innerHTML = withNotice(editing, l).map(c => `<div class="cmsg${c.by === 'Yuki' ? ' me' : ''}"><b>${charOfBy(c.by) ? ic(charOfBy(c.by)) : ''}${esc(whoSaid(c))}・${fmtTime(c.at)}${ntcTag(c)}</b>${esc(c.text)}${memoBtn(c)}${fixBtn(c, editing)}</div>`).join('') + (consultState(editing) === 'wait' ? '<p class="note">答え待ちです。</p>' : '');
 }
 async function encryptFor(obj) {
   const aes = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
@@ -2475,13 +2526,25 @@ function dayContext(date, selfId) {
 }
 // 税理士AI君へのルール（設定）。相談のたびに一緒に渡す
 const aiMemo = () => String(settings.aiMemo || '').slice(0, 2000);
-async function sendConsult(eid, form, q, kind) {
+// qid＝依頼の番号。答えの文書IDは見回りが「qid/名前」から決めるので、どの依頼への答えかをあとで見分けられる（staleAnswer）
+// once＝自動で送るときの記録のID。ほかの端末が先に送っていたら false を返し、2重に送らない
+async function sendConsult(eid, form, q, kind, once = '') {
   const pick = ['date', 'amount', 'taxRate', 'amount10', 'amount8', 'vendor', 'invoiceNo', 'category', 'payMethod', 'ratio', 'item', 'purpose', 'guests', 'memo', 'tags', 'past', 'paperKept', 'noReceipt', 'noReceiptWhy', 'status', 'aiNote', 'rcDetail', 'household', 'rcLater', 'assetKind', 'useDate', 'acqDate', 'assetName', 'qty'];
   const exp = {}; for (const k of pick) if (form[k] !== undefined && form[k] !== '' && form[k] !== null) exp[k] = form[k];
-  await store.addConsult(newId(), { expenseId: eid, by: 'Yuki', text: q });
+  const qid = newId();
+  try { await store.addConsult(once || newId(), { expenseId: eid, by: 'Yuki', text: q, qid, k: kind }); }
+  catch (err) { if (once && err?.code === 'permission-denied') return false; throw err; }
   markThreadSeen(eid);   // コメントしたら、それまでの答えは読んだことにする
   const pkg = await encryptFor({ kind, q, expense: exp, evidence: evOf(eid).length, history: consultOf(eid).map(c => ({ by: c.by, text: c.text })), categories: cats().map(c => c.name), month: dayContext(exp.date, eid), memo: aiMemo(), ...(kind === 'private' ? { households: houses() } : {}) });
-  await store.enqueueConsult({ book: BOOK, expenseId: eid, ...pkg });
+  await store.enqueueConsult({ book: BOOK, expenseId: eid, ...pkg }, qid);
+  return true;
+}
+// 直す前の内容への答えか：同じ経費で、あとから申請し直した依頼があるのに、前の依頼への答えが届いたとき（27/1/2）
+const isReq = c => c.by === 'Yuki' && !!c.qid && (c.k === 'apply' || c.k === 'private');
+async function staleAnswer(a, eid) {
+  const l = consultOf(eid).filter(isReq); if (l.length < 2) return false;
+  for (const c of l.slice(0, -1)) if ((await sha256(new TextEncoder().encode(`${c.qid}/${a.by}`))).slice(0, 24) === a.id) return true;
+  return false;
 }
 // キャラと直接話す：経費とは別の会話。今月のようすと Myルールも一緒に渡す
 const CHAT_HINT = { keihi: '例：今月の経費でまだ申請していないものは？', kakei: '例：先月より食費が多い？', setsu: '例：自宅の家賃はどれくらい経費にできそう？', vet: '例：打合せのカフェ代は会議費でいい？' };
@@ -2520,7 +2583,7 @@ function renderSortBar() {
     + (waiting ? `<div class="banner warn">AIが ${waiting}件の仕分け案を考え中です。次の見回りは <b>${nextPatrol()}</b> の予定です。<button class="linkbtn shrink" id="mReSort">届かないときはもう一度送る</button></div>` : '')
     + (allReady.length ? `<div class="row" style="margin:6px 0;gap:6px;flex-wrap:wrap"><button type="button" class="sub small shrink${show === 'todo-biz' ? ' on' : ''}" data-show="todo-biz">提案：事業だけ見る（${cb}件）</button><button type="button" class="sub small shrink${show === 'todo-private' ? ' on' : ''}" data-show="todo-private">提案：私用だけ見る（${cp}件）</button>${show.startsWith('todo-') ? '<button type="button" class="linkbtn shrink" data-show="todo">未仕分けをすべて見る</button>' : ''}</div>` : '')
     + (ready.length ? `<div class="row" style="margin:6px 0"><button class="shrink" id="mAcceptAll">提案どおりにまとめて決める（${show === 'todo-biz' ? '事業 ' : show === 'todo-private' ? '私用 ' : ''}${ready.length}件）</button><span></span></div>
-      <p class="note">押しても画面は移りません。事業の行は経費の下書き（レシートなし）になり、申請するときにベテランくんが確認します。私用の行は家計簿に入り、見回り（5分ごと）で節税くんが経費にできないか、ベテランくんが家計の分類が合っているかを確認して、気になるものはお知らせします。どれもあとから1件ずつ「戻す」で直せます。</p>` : '')
+      <p class="note">押しても画面は移りません。事業の行は経費の下書き（レシートなし）になります。AIの案のままなので、中身を見て申請してください（1件ずつ○を押した行は、そのまま確認に送ります）。私用の行は家計簿に入り、見回り（5分ごと）で節税くんが経費にできないか、ベテランくんが家計の分類が合っているかを確認して、気になるものはお知らせします。どれもあとから1件ずつ「戻す」で直せます。</p>` : '')
     + (lastAccepted.length ? `<div class="banner"><b>${lastAccepted.length}件</b> を経費にしました（要確認）。<button class="sub small shrink" id="mShowAcc">作った経費を確認・修正する</button><br><span class="note">検索に、今作った経費だけを並べます。1件ずつ押すと中身を直せます。</span></div>` : '');
   $('mShowAcc')?.addEventListener('click', showAccepted);
   $('mAskSort')?.addEventListener('click', () => askSort(false));
@@ -2585,8 +2648,8 @@ async function acceptAll() {
 }
 
 // ----- 私用にしたものも節税くんに見てもらう（経費にできそうなら印を付け、決めるのは Yuki）-----
-const PRIV_Q = '私用として申請します。確認してください。';   // 何を見るか（経費にできる余地）は見回り側の設定で決めている
-const privBadge = c => c === 'wait' ? '<span class="badge applied">申請中</span>' : c === 'maybe' ? '<span class="badge maybe">節税くん：経費にできるかも</span>' : c === 'ok' || c === 'kept' ? '<span class="badge done">受理済み</span>' : c === 'draft' ? '<span class="badge draft">下書き</span>' : '';
+const PRIV_Q = '私用で保存しました。経費にできないかと、家計の分類を確かめてください。', PRIV_Q_OLD = '私用として申請します。確認してください。';   // 何を見るか（経費にできる余地）は見回り側の設定で決めている
+const privBadge = c => c === 'maybe' ? '<span class="badge maybe">節税くん：経費にできるかも</span>' : c === 'wait' || c === 'ok' || c === 'kept' ? '<span class="badge done">保存済み</span>' : c === 'draft' ? '<span class="badge draft">入力待ち</span>' : '';
 const lineOfThread = id => id.startsWith('st-') ? statements.find(x => x.id === id.slice(3)) : null;
 // 明細の行：同じお店はまとめて1回だけ聞き、答えを同じお店の行にも写す
 async function checkPrivateLine(st) {
@@ -2628,7 +2691,7 @@ async function privStep(eid, o) {
   const e = expenses.find(x => x.id === eid);
   if (!e || e.status !== 'private') return;
   const { n, ok } = privMark(e, o);
-  if (ok) { n.noticeAt = Date.now(); n.noticeK = 'pok'; }
+  if (ok) n.noticeK = 'pok';   // 気になる点がなければ知らせない
   if (n.hhSuggest && n.hhSuggest !== e.hhSuggest) n.noticeAt = Date.now();
   await store.setExpense(eid, clean(n)); expenses = expenses.map(x => x.id === eid ? { ...n, id: eid } : x);
   if (n.household !== e.household) await store.addHistory({ expenseId: eid, action: 'edit', by: 'ベテランくん', before: snap(e), after: snap(n) });
@@ -2714,6 +2777,10 @@ async function applyConsultAnswers(list) {
     if (!chatOf(String(a.expenseId)) && !['節税くん', 'ベテランくん'].includes(a.by)) continue;   // 経費くん・家計簿くんの答えは個別メッセージだけ
     const eid = String(a.expenseId).slice(0, 40);
     try {
+      if (await staleAnswer(a, eid)) {   // 会話には残すが、承認・差し戻し・受理には使わない
+        if (!consult.some(c => c.id === 'ans-' + a.id)) await store.addConsult('ans-' + a.id, { expenseId: eid, by: a.by, text: '（直す前の内容への答え）' + a.text.slice(0, 1980), old: 1 });
+        await store.deleteConsultAnswer(a.id); continue;
+      }
       const v = a.by === 'ベテランくん' && ['approve', 'reject'].includes(a.verdict) ? a.verdict : '';
       const pv = a.by === '節税くん' && ['biz', 'private'].includes(a.verdict) ? a.verdict : '';
       const label = v ? (v === 'approve' ? '【承認】' : '【差し戻し】') : pv ? (pv === 'biz' ? '【経費にできるかも】' : '【私用でよさそう】') : '';
@@ -3026,8 +3093,8 @@ function openEdit(id) {
 function updateEditUi() {
   $('eMixed').classList.toggle('hidden', $('eRate').value !== 'mixed');
   $('eNoRcBox').classList.toggle('hidden', !$('eNoRc').checked);
-  // 私用も申請する（節税くんが経費にできる余地を見て、ベテランくんが家計の分類を確かめて受理）
-  $('eSaveDone').textContent = $('ePriv').checked ? '私用として申請' : '申請する';
+  // 私用は保存で終わり。節税くん・ベテランくんの確認はアプリが自動で頼む
+  $('eSaveDone').textContent = $('ePriv').checked ? '保存' : '申請する';
   $('eHhBox').classList.toggle('hidden', !$('ePriv').checked);
   const a = num('eAmount') || 0, r = num('eRatio') ?? 100;
   $('eBiz').value = yen(Math.round(a * r / 100));
@@ -3116,17 +3183,23 @@ async function saveEditOnce(apply) {
     if (hit) { toast(`${hit.slice(0, 7)} は締めた月です。直すときは「出力」の月締めで締めを外してね`); return; } }
   const isNew = e === newExp;
   const next = readForm(e); delete next.wantPriv; delete next.aiFill;   // 私用かどうかはチェック欄で決まる。保存したらAIの案は確かめ済み
+  if (next.aiNote) next.aiNote = next.aiNote.replace(/^【自信なし】/, '').replace('私用の可能性', '私用かも');   // 開いて保存したら、確かめ済み
+  delete next.aiMismatch;
   if (next.myShare !== undefined && (next.myShare < 0 || next.myShare > (next.amount || 0))) { toast('自分の負担額は、0円から金額までの間で入れてください', 5000); return; }
   const wantPriv = $('ePriv').checked, wasPriv = e.status === 'private';
   if (wantPriv && !wasPriv && e.exportedAt && !confirm('この経費はMF用CSVに出力済みです。私用にしたらMF側の仕訳も消してください。私用にしますか？')) return;
   if (wantPriv) {
-    // 私用：下書き保存は何も起きない。申請すると節税くん・ベテランくんが見て受理する
-    if (apply) {
+    // 私用：日付と金額があれば、どちらのボタンでも保存で完了。確認は自動で頼む。足りないときだけ入力待ち（27/1/2 Yuki）
+    const full = !!next.date && next.amount > 0;
+    if (apply && !full) {
       const miss = []; if (!next.date) miss.push('取引日'); if (!next.amount || next.amount <= 0) miss.push('金額');
-      if (miss.length) { flagMissing(missIds(miss), '赤く光っているところを入れてください：' + miss.join('・')); return; }
+      flagMissing(missIds(miss), '赤く光っているところを入れてください：' + miss.join('・')); return;
     }
-    next.status = 'private'; next.privCheck = apply ? 'wait' : 'draft';
-    delete next.hhSuggest; delete next.privTax; delete next.privVet;   // 本人が決めた。申請し直しは確認もやり直す
+    // もう確認に出したもので、中身が変わっていなければ（分類・旅行・負担額・タグだけなど）、確認はやり直さない
+    const same = wasPriv && ['wait', 'ok', 'kept', 'maybe'].includes(e.privCheck) && ['date', 'amount', 'vendor', 'item', 'purpose', 'guests', 'memo'].every(k => (e[k] ?? '') === (next[k] ?? ''));
+    next.status = 'private'; apply = full && !same;
+    if (!same) { next.privCheck = full ? 'wait' : 'draft'; delete next.privTax; delete next.privVet; }
+    delete next.hhSuggest;   // 本人が決めた
   } else if (apply) {
     let miss = checkDone(next);
     if (miss.length === 1 && miss[0] === '証憑（写真・PDF）') {
@@ -3150,8 +3223,8 @@ async function saveEditOnce(apply) {
   }
   if (wantPriv && apply) {
     try { await sendConsult(editing, next, PRIV_Q, 'private'); }
-    catch (err) { console.error(err); await store.setExpense(editing, clean({ ...next, privCheck: 'draft' })); toast('申請を送れませんでした'); return; }
-    $('editSheet').classList.add('hidden'); toast('私用として申請しました。見回りで節税くん・ベテランくんが確認します'); if (isNew) kakeiPop(); return;
+    catch (err) { console.error(err); await store.setExpense(editing, clean({ ...next, privCheck: 'draft' })); toast('保存しましたが、確認を頼めませんでした。もう一度保存してください', 5000); return; }
+    $('editSheet').classList.add('hidden'); toast('私用で保存しました'); if (isNew) kakeiPop(); return;
   }
   if (wantPriv) apply = false;
   if (wantPriv && isNew && next.amount) kakeiPop();
@@ -3159,7 +3232,7 @@ async function saveEditOnce(apply) {
     try { await sendConsult(editing, next, '承認をお願いします（申請）', 'apply'); }
     catch (err) { console.error(err); await store.setExpense(editing, clean({ ...next, status: 'draft' })); toast('申請を送れませんでした'); return; }
   }
-  $('editSheet').classList.add('hidden'); toast(apply ? `申請しました。見回りでベテランくんが確認します${next.category ? '' : '（科目もベテランくんが決めます）'}${next.rcLater ? '。レシートはあとで撮ればひも付けます' : ''}` : toPriv ? '私用の下書きにしました（経費・CSVから外れます）' : toBiz ? '事業用に戻しました（下書き）' : '下書き保存しました');
+  $('editSheet').classList.add('hidden'); toast(apply ? `申請しました。見回りでベテランくんが確認します${next.category ? '' : '（科目もベテランくんが決めます）'}${next.rcLater ? '。レシートはあとで撮ればひも付けます' : ''}` : wantPriv ? (next.privCheck === 'draft' ? '入力待ちで保存しました（日付と金額を入れると完了です）' : '私用で保存しました') : toBiz ? '事業用に戻しました（下書き）' : '下書き保存しました');
 }
 $('eSaveDraft').onclick = () => saveEdit(false);
 $('eSaveDone').onclick = () => saveEdit(true);
@@ -3947,13 +4020,13 @@ function renderStatements() {
   }).join('') + (list.length > 300 ? `<p class="note">ほか ${list.length - 300}件（月で絞ってください）</p>` : '') : '<p class="empty">ありません。</p>';
   $('mList').querySelectorAll('.st').forEach(el => {
     const st = statements.find(x => x.id === el.dataset.id);
-    el.querySelector('.m-biz')?.addEventListener('click', () => stDecide(st, 'biz', el.querySelector('.m-cat').value));
+    el.querySelector('.m-biz')?.addEventListener('click', () => stBiz(st, el.querySelector('.m-cat').value));
     el.querySelector('.m-priv')?.addEventListener('click', () => stDecide(st, 'private', el.querySelector('.m-house').value));
     el.querySelector('.m-undo')?.addEventListener('click', () => stUndo(st));
     el.querySelector('.m-keep')?.addEventListener('click', () => keepPrivateLine(st));
     el.querySelector('.m-hhok')?.addEventListener('click', () => hhSuggestDecide(st, true));
     el.querySelector('.m-hhno')?.addEventListener('click', () => hhSuggestDecide(st, false));
-    el.querySelector('.m-tobiz')?.addEventListener('click', () => stDecide(st, 'biz', ''));
+    el.querySelector('.m-tobiz')?.addEventListener('click', () => stBiz(st, ''));
     el.querySelector('.m-ans')?.addEventListener('click', () => showConsultOf('st-' + st.id));
     el.querySelector('.m-open')?.addEventListener('click', () => openEdit(st.expenseId));
     el.querySelector('.m-ask')?.addEventListener('click', () => { stAskOpen.has(st.id) ? stAskOpen.delete(st.id) : stAskOpen.add(st.id); renderStatements(); el.querySelector('.m-q')?.focus(); });
@@ -3981,6 +4054,17 @@ async function rememberChoice(st, d, c, h) {
   await store.setLearn(learn).catch(e => console.warn('learn', e));
 }
 const by = () => user?.email || 'trial';
+// 1件ずつ○を押した明細は、そのまま確認へ送る。「まとめて決める」はAIの案のままなので、ここは通さず下書きで止める（27/1/2）
+async function stBiz(st, cat) {
+  const id = await stDecide(st, 'biz', cat); if (!id) return;
+  const own = () => expenses.find(x => x.id === id && !x.deleted && (x.cardSt === st.id || x.fromStatement === st.id));
+  for (let i = 0; i < 20 && !own(); i++) await new Promise(ok => setTimeout(ok, 100));   // 書いたものが手元に届くまで
+  const e = own(); if (!e || e.status !== 'draft') return;
+  if (!okReady(e)) { const m = meetMiss(e); toast(m.length ? `${e.category}は${m.join('と')}がいるので、入力待ちにしました` : '経費にしました。' + todoSay(e), 5000); return; }
+  const r = await applyOne(id);
+  if (r === 'ok') toast(`経費にして、確認に送りました${evOf(id).length || e.noReceipt ? '' : '（レシートはあとで撮ればひも付けます）'}`);
+  else if (r === 'fail') toast('経費にしましたが、確認に送れませんでした。お知らせから「OK」を押してください', 5000);
+}
 async function stDecide(st, d, choice) {
   const { id, ...base } = st;
   if (d === 'biz') {
@@ -4134,7 +4218,7 @@ function closeBlockers(ym) {
     { k: 'link', n: biz.filter(e => e.linkCheck).length, t: '自動でひも付けたレシート（合っているか確認）', list: biz.filter(e => e.linkCheck) },
     { k: 'consult', n: ex.filter(e => consultState(e.id) === 'wait').length, t: '相談の答え待ち', act: () => { goTab('list'); setChips('fSt'); setChips('fFlag', ['consult']); setListKind('all'); } },
     { k: 'sort', n: sts.filter(x => !x.decision).length, t: 'カード明細の未仕分け', act: () => { $('mMonth').value = ym; openSort('todo'); } },
-    { k: 'priv', n: priv.filter(e => ['draft', 'wait', 'maybe'].includes(e.privCheck)).length + sts.filter(x => x.decision === 'private' && ['wait', 'maybe'].includes(x.privCheck)).length, t: '私用の下書き・確認待ち', act: () => { goTab('list'); setChips('fFlag'); setChips('fSt', ['draft', 'applied']); setListKind('kakei'); } },
+    { k: 'priv', n: priv.filter(e => ['draft', 'wait', 'maybe'].includes(e.privCheck)).length + sts.filter(x => x.decision === 'private' && ['wait', 'maybe'].includes(x.privCheck)).length, t: '私用の入力待ち・確認の返事待ち', act: () => { goTab('list'); setChips('fFlag'); setChips('fSt', ['draft', 'applied']); setListKind('kakei'); } },
   ].filter(b => b.n > 0);
 }
 // ----- 年の集計：青色申告決算書（一般用）の経費欄に合わせて並べる -----
@@ -4240,7 +4324,7 @@ function taxGuess(y, gross) {
   return { name: rate === 0.2 ? '2割特例' : '3割特例', base, nat, natPay, loc, total: natPay + loc };
 }
 function renderYear() {
-  const sel = $('yYear'), ys = [...new Set(expenses.filter(e => !e.deleted && e.date).map(e => e.date.slice(0, 4)))].sort().reverse();
+  const sel = $('yYear'), ys = [...new Set([...expenses.filter(e => !e.deleted && e.date).map(e => e.date), ...salesOf('').map(saleDay)].filter(Boolean).map(d => d.slice(0, 4)))].sort().reverse();
   const cur = today().slice(0, 4); if (!ys.includes(cur)) ys.unshift(cur);
   const keep = sel.value || (+today().slice(5, 7) <= 3 ? String(+cur - 1) : cur);
   sel.innerHTML = ys.map(y => `<option value="${y}">${y}年</option>`).join(''); sel.value = ys.includes(keep) ? keep : ys[0];
